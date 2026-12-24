@@ -87,14 +87,14 @@ function porSeg(id, v) { $(id).querySelectorAll('button').forEach((b) => b.setAt
 function seg(id) { return $(id).querySelector('[aria-pressed=true]').dataset.v; }
 
 let relogioAviso;
-function avisar(texto, desfazer) {
+function avisar(texto, desfazer, fixo) {
   clearTimeout(relogioAviso);
   $('aviso').firstElementChild.textContent = texto;
   const b = $('aviso').lastElementChild;
   b.hidden = !desfazer;
   b.onclick = desfazer || null;
   $('aviso').hidden = false;
-  relogioAviso = setTimeout(() => { $('aviso').hidden = true; }, desfazer ? 12000 : 5000);
+  if (!fixo) relogioAviso = setTimeout(() => { $('aviso').hidden = true; }, desfazer ? 12000 : 5000);
 }
 
 /* ---------- Conectar ---------- */
@@ -129,11 +129,12 @@ async function carregar() {
   estado(guardado ? 'Atualizando…' : 'Buscando na planilha…');
   try {
     const r = await pedir({ acao: 'mes', mes: mesAtual });
-    if (minha === vez) receber(r);
+    if (minha === vez) { receber(r); return ''; }
   } catch (err) {
     if (minha !== vez) return;
     if (err.senha) { $('c-url').value = cfg.url; mostrarErro('c-erro', 'A senha mudou. Digite a nova.'); abrir('conectar'); return; }
     estado(err.message + (guardado ? ' Mostrando o que foi buscado em ' + guardado.em + '.' : ''), true);
+    return err.message;
   }
 }
 function receber(r) {
@@ -238,7 +239,16 @@ ligarSeg('r-quem', (v) => { quem = v; desenhar(); });
 function mudarMes(k) { if (mesAtual) { mesAtual = somaMes(mesAtual, k); carregar(); } }
 $('r-ant').onclick = () => mudarMes(-1);
 $('r-prox').onclick = () => mudarMes(1);
-$('r-atualizar').onclick = carregar;
+$('r-atualizar').onclick = async () => {
+  const b = $('r-atualizar');
+  b.disabled = true; b.textContent = 'Atualizando…';
+  avisar('Atualizando…', null, true);
+  const erro = await carregar();
+  b.disabled = false; b.textContent = 'Atualizar';
+  const d = new Date();
+  // sem resposta definida = você mudou de mês ou de tela no meio do caminho
+  if (erro === undefined) $('aviso').hidden = true; else avisar(erro || 'Atualizado às ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + '.');
+};
 
 /* ---------- Enviar resumo por WhatsApp ou Telegram ---------- */
 function textoResumo(d, q, comLista) {
