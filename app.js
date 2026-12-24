@@ -267,7 +267,7 @@ function desenharLista(corpo) {
   achados.forEach((x) => corpo.append(botaoLanc(x, true)));
 }
 $('b-texto').oninput = desenhar;
-$('b-voltar').onclick = () => { if (confirm('Desfazer a última correção ou exclusão?\n\n' + guarda.ler('volta').texto)) voltarAtras(); };
+$('b-voltar').onclick = () => { if (confirm('Desfazer a última alteração?\n\n' + guarda.ler('volta').texto)) voltarAtras(); };
 
 /* ---------- Corrigir e apagar ---------- */
 const PARCELA = /^(.*) (\d{1,2})\/(\d{1,2})$/;
@@ -372,14 +372,23 @@ function notaFatura() {
   const d = t ? Number(t) - Math.round(prev * 100) : 0;
   $('t-prev').textContent = 'Lançado neste cartão: ' + real(prev) + '.' + (d ? (d > 0 ? ' Falta lançar ' : ' Lançado a mais ') + real(Math.abs(d) / 100) + '.' : t ? ' Confere com a fatura.' : '');
 }
+// Pergunta se as compras deste cartão, no mês, acompanham a situação da fatura.
+function perguntaCompras() {
+  const paga = seg('t-paga') === 'sim';
+  const n = faturaAberta.compras.filter((x) => x.pendente === paga).length;
+  $('t-compras-c').hidden = !n || (!paga && !faturaAberta.jaPaga);
+  $('t-compras-r').textContent = (n === 1 ? 'Passar também 1 compra para ' : 'Passar também as ' + n + ' compras para ') + (paga ? 'Pago?' : 'Pendente?');
+  // o "Sim" só vem marcado quando você está pagando a fatura agora
+  porSeg('t-compras', paga && !faturaAberta.jaPaga ? 'sim' : 'nao');
+}
 function abrirFatura(banco, prev) {
   const f = dados.faturas[banco] || { real: null, paga: false };
-  faturaAberta = { banco, prev, mes: mesAtual };
+  faturaAberta = { banco, prev, mes: mesAtual, jaPaga: f.paga, compras: dados.itens.filter((x) => x.cartao && x.banco === banco) };
   $('t-titulo').textContent = 'Fatura ' + banco + ', ' + nomeMes(mesAtual).toLowerCase();
   $('t-real').value = f.real !== null && (f.real || !prev) ? emCentavos(Math.round(f.real * 100)) : '';
   $('t-usar').hidden = prev <= 0;
   porSeg('t-paga', f.paga ? 'sim' : 'nao');
-  mostrarErro('t-erro'); notaFatura();
+  mostrarErro('t-erro'); notaFatura(); perguntaCompras();
   $('fatura').showModal(); $('t-titulo').focus();
 }
 $('t-real').addEventListener('input', () => {
@@ -388,12 +397,14 @@ $('t-real').addEventListener('input', () => {
   notaFatura();
 });
 $('t-usar').onclick = () => { $('t-real').value = emCentavos(Math.round(faturaAberta.prev * 100)); notaFatura(); };
-ligarSeg('t-paga');
+ligarSeg('t-paga', perguntaCompras);
+ligarSeg('t-compras');
 $('t-fechar').onclick = () => $('fatura').close();
 $('t-form').onsubmit = async (e) => {
   e.preventDefault();
   const a = faturaAberta, t = $('t-real').value.replace(/\D/g, '');
   const p = { acao: 'fatura', mes: a.mes, banco: a.banco, real: t ? Number(t) / 100 : null, paga: seg('t-paga') === 'sim' };
+  if (!$('t-compras-c').hidden && seg('t-compras') === 'sim') p.compras = p.paga ? 'Pago' : 'Pendente';
   mostrarErro('t-erro');
   $('t-ir').disabled = true; $('t-ir').textContent = 'Salvando…';
   try {
@@ -401,8 +412,11 @@ $('t-form').onsubmit = async (e) => {
     pedido = { corpo: '', id: '' };
     if (dados && mesAtual === a.mes) { dados.faturas[a.banco] = { real: r.real, paga: r.paga }; desenhar(); }
     if (!exemplo) guarda.limpar('dados.');
+    if (r.volta) guarda.por('volta', { id: r.volta, em: Date.now(), texto: 'Fatura ' + a.banco + ' e a situação de ' + r.qtd + (r.qtd === 1 ? ' compra' : ' compras') });
     if (faturaAberta === a) $('fatura').close();
-    avisar(exemplo ? 'Exemplo: a planilha não muda.' : 'Fatura ' + a.banco + (r.paga ? ' marcada como paga.' : ' salva.'));
+    const ok = 'Fatura ' + a.banco + (r.paga ? ' paga' : ' salva');
+    avisar(exemplo ? 'Exemplo: a planilha não muda.' : p.compras && r.qtd === undefined ? ok + ', mas as compras não mudaram: falta atualizar o App.gs.'
+      : ok + (r.qtd ? ' e ' + r.qtd + (r.qtd === 1 ? ' compra em ' : ' compras em ') + p.compras + '.' : '.'), r.volta ? voltarAtras : null);
     if (!exemplo) carregar(true);
   } catch (err) { if (faturaAberta === a && $('fatura').open) mostrarErro('t-erro', err.message); else avisar(err.message); }
   $('t-ir').disabled = false; $('t-ir').textContent = 'Salvar';
