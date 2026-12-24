@@ -22,6 +22,8 @@ let dados = null;
 let mesAtual = guarda.ler('mes') || '';
 let quem = 'Todos';
 let listas = guarda.ler('listas');
+let vista = 'resumo';   // o que a tela do mês mostra: resumo ou lista
+let editando = null;    // lançamento aberto para correção
 
 /* ---------- Formatos ---------- */
 const fmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -68,10 +70,13 @@ async function pedir(corpo, conexao) {
 
 /* ---------- Telas ---------- */
 function abrir(t) {
-  ['conectar', 'resumo', 'lancar'].forEach((n) => { $('t-' + n).hidden = n !== t; });
+  if (editando && t !== 'editar') fimEdicao();
+  const tela = t === 'lista' ? 'resumo' : t === 'editar' ? 'lancar' : t;
+  ['conectar', 'resumo', 'lancar'].forEach((n) => { $('t-' + n).hidden = n !== tela; });
+  if (tela === 'resumo') { vista = t; $('r-busca').hidden = t !== 'lista'; desenhar(); }
   $('abas').hidden = t === 'conectar';
   document.querySelectorAll('#abas button').forEach((b) => {
-    if (b.dataset.t === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    if (b.dataset.t === (t === 'editar' ? 'lista' : t)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
   window.scrollTo(0, 0);
 }
@@ -94,7 +99,7 @@ function avisar(texto, desfazer, fixo) {
   b.hidden = !desfazer;
   b.onclick = desfazer || null;
   $('aviso').hidden = false;
-  if (!fixo) relogioAviso = setTimeout(() => { $('aviso').hidden = true; }, desfazer ? 12000 : 5000);
+  if (!fixo) relogioAviso = setTimeout(() => { $('aviso').hidden = true; }, desfazer ? 20000 : 5000);
 }
 
 /* ---------- Conectar ---------- */
@@ -122,10 +127,11 @@ $('r-sair').onclick = () => {
 
 /* ---------- Resumo ---------- */
 let vez = 0;
-async function carregar() {
+// calado: mantém na tela o que já está lá até a resposta chegar
+async function carregar(calado) {
   const minha = ++vez;
   const guardado = !exemplo && mesAtual ? guarda.ler('dados.' + mesAtual) : null;
-  if (guardado) { dados = guardado.d; desenhar(); } else if (mesAtual) { dados = null; desenhar(); }
+  if (guardado) { dados = guardado.d; desenhar(); } else if (mesAtual && calado !== true) { dados = null; desenhar(); }
   estado(guardado ? 'Atualizando…' : 'Buscando na planilha…');
   try {
     const r = await pedir({ acao: 'mes', mes: mesAtual });
@@ -179,6 +185,7 @@ function desenhar() {
   const corpo = $('r-corpo');
   corpo.replaceChildren();
   if (!dados) return;
+  if (vista === 'lista') return desenharLista(corpo);
   const r = contas(dados, quem);
   if (!r.qtd && !r.entradas.length) { corpo.append(el('p', { className: 'vazio', textContent: 'Nenhum lançamento com vencimento neste mês.' })); return; }
 
@@ -201,9 +208,7 @@ function desenhar() {
       const det = el('details', { className: 'cat' }, el('summary', null, el('b', { textContent: nome }), el('span', { textContent: real(c.total) }), barra));
       det.addEventListener('toggle', () => { // monta a lista só quando abre
         if (det.open && det.children.length === 1) {
-          det.append(el('dl', { className: 'linhas' }, c.itens.slice().sort((a, b) => b.data.localeCompare(a.data)).map((x) =>
-            linha(x.desc || x.sub, x.valor > 0 ? '+ ' + real(x.valor) : real(-x.valor),
-              [br(x.data), x.banco, quem === 'Todos' && x.quem !== 'Eu' ? x.quem : ''].filter(Boolean).join(', '), x.valor > 0 ? 'bom' : ''))));
+          det.append(...recentes(c.itens).map((x) => botaoLanc(x, false)));
         }
       });
       corpo.append(det);
@@ -233,6 +238,110 @@ function desenhar() {
     corpo.append(el('h2', { textContent: 'Entradas' }), el('dl', { className: 'linhas' }, r.entradas.map((x) => linha(x.desc || x.sub, real(x.valor), [br(x.venc), x.banco].filter(Boolean).join(', '), 'bom'))));
   }
 }
+
+/* ---------- Lista de lançamentos do mês ---------- */
+const semAcento = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const recentes = (l) => l.slice().sort((a, b) => b.data.localeCompare(a.data) || (b.linha || 0) - (a.linha || 0));
+function botaoLanc(x, comCat) {
+  return el('button', { type: 'button', className: 'lanc', onclick: () => editar(x) },
+    el('span', null, x.desc || x.sub, el('small', { textContent: [br(x.data), x.banco, comCat ? x.cat : '', quem === 'Todos' && x.quem !== 'Eu' ? x.quem : ''].filter(Boolean).join(', ') })),
+    el('em', { textContent: x.valor > 0 ? '+ ' + real(x.valor) : real(-x.valor), className: x.valor > 0 ? 'bom' : '' }));
+}
+function desenharLista(corpo) {
+  const v = guarda.ler('volta');
+  $('b-voltar').hidden = !v || Date.now() - v.em > 6 * 3600000;
+  const palavras = semAcento($('b-texto').value).split(/\s+/).filter(Boolean);
+  const achados = recentes(dados.itens.filter((x) => {
+    if (quem !== 'Todos' && x.quem !== quem) return false;
+    const t = semAcento([x.desc, x.forn, x.banco, x.cat, x.sub, x.quem, br(x.data), real(Math.abs(x.valor)), x.pendente ? 'pendente' : 'pago'].join(' '));
+    return palavras.every((p) => t.includes(p));
+  }));
+  if (!achados.length) { corpo.append(el('p', { className: 'vazio', textContent: palavras.length ? 'Nada encontrado neste mês.' : 'Nenhum lançamento com vencimento neste mês.' })); return; }
+  const gasto = achados.reduce((t, x) => t - (x.entrada ? 0 : x.valor), 0);
+  corpo.append(el('p', { className: 'contagem', textContent: achados.length + (achados.length === 1 ? ' lançamento, ' : ' lançamentos, ') + real(gasto) + ' em gastos' }));
+  achados.forEach((x) => corpo.append(botaoLanc(x, true)));
+}
+$('b-texto').oninput = desenhar;
+$('b-voltar').onclick = () => { if (confirm('Desfazer a última correção ou exclusão?\n\n' + guarda.ler('volta').texto)) voltarAtras(); };
+
+/* ---------- Corrigir e apagar ---------- */
+const PARCELA = /^(.*) (\d{1,2})\/(\d{1,2})$/;
+let voltaRolagem = 0;
+function escolherOuCriar(sel, v) {
+  // categoria ou banco que saiu das listas continua aparecendo no lançamento antigo
+  if (v && !Array.from(sel.options).some((o) => o.value === v)) sel.append(new Option(v, v));
+  sel.value = v;
+}
+function editar(x) {
+  if (!x.marca) return avisar('Para corrigir por aqui, atualize antes o App.gs no Apps Script.');
+  const deVolta = vista;
+  voltaRolagem = window.scrollY;
+  const m = x.desc.match(PARCELA), parcelado = !!m && Number(m[3]) > 1;
+  preencher({ entrada: x.valor > 0, categoria: x.cat, subcategoria: x.sub, valor: Math.abs(x.valor), parcelas: 1, descricao: parcelado ? m[1] : x.desc, fornecedor: x.forn,
+    instituicao: x.banco, data: x.data, vencimento: x.venc, forma: x.cartao ? 'Cartão' : 'Conta', responsavel: x.quem, status: x.pendente ? 'Pendente' : 'Pago' });
+  escolherOuCriar($('f-cat'), x.cat); escolherOuCriar($('f-sub'), x.sub); escolherOuCriar($('f-inst'), x.banco);
+  porModo('form'); porSeg('f-todas', 'uma'); $('f-todas-n').hidden = true;
+  editando = Object.assign({ deVolta, parcelado }, x);
+  modoEdicao(true);
+  $('l-titulo').textContent = parcelado ? 'Corrigir parcela ' + m[2] + ' de ' + m[3] : 'Corrigir lançamento';
+  $('f-todas-c').hidden = !parcelado;
+  $('aviso').hidden = true; // não cobre os botões
+  previa(); abrir('editar');
+}
+function modoEdicao(sim) {
+  ['l-modo', 'f-parc-c', 'l-ultimo'].forEach((i) => { $(i).hidden = sim; });
+  $('f-edicao').hidden = !sim;
+  $('f-ir').textContent = sim ? 'Salvar correção' : 'Gravar';
+  $('f-venc-r').textContent = sim ? 'Vencimento' : 'Vencimento, se for diferente do padrão';
+  if (!sim) { $('f-todas-c').hidden = true; $('l-titulo').textContent = 'Lançar'; }
+}
+function fimEdicao() { editando = null; modoEdicao(false); limparForm(); }
+function sairEdicao() { const v = editando.deVolta; fimEdicao(); abrir(v); window.scrollTo(0, voltaRolagem); }
+ligarSeg('f-todas', (v) => { $('f-todas-n').hidden = v !== 'todas'; });
+$('f-cancelar').onclick = sairEdicao;
+
+async function alterar(corpo, botao, texto) {
+  const x = editando, rotulo = botao.textContent;
+  const p = Object.assign({ linha: x.linha, marca: x.marca, todas: x.parcelado && seg('f-todas') === 'todas' }, corpo);
+  mostrarErro('f-erro');
+  $('f-ir').disabled = $('f-apagar').disabled = $('f-cancelar').disabled = true;
+  botao.textContent = corpo.acao === 'apagar' ? 'Apagando…' : 'Salvando…';
+  try {
+    const r = await pedir(Object.assign({ id: idDo(p) }, p));
+    pedido = { corpo: '', id: '' };
+    if (!exemplo && r.qtd) { guarda.limpar('dados.'); guarda.limpar('ultimo'); guarda.por('volta', { id: r.volta, em: Date.now(), texto: (corpo.acao === 'apagar' ? 'Apagado: ' : 'Corrigido: ') + x.desc }); }
+    if (editando === x) sairEdicao();
+    avisar(exemplo ? 'Exemplo: nada foi alterado.' : r.qtd ? texto(r.qtd) : 'Você não mudou nada.', exemplo || !r.qtd ? null : voltarAtras);
+    if (r.qtd) carregar(true);
+  } catch (err) {
+    const t = err.semResposta ? err.message + ' Toque de novo: o pedido não é feito duas vezes.' : err.message;
+    if (editando === x) mostrarErro('f-erro', t); else avisar(t);
+  }
+  botao.textContent = rotulo;
+  $('f-ir').disabled = $('f-apagar').disabled = $('f-cancelar').disabled = false;
+}
+function salvarCorrecao() {
+  let it;
+  try { it = lerForm(); if (!it.vencimento) throw new Error('Escolha o vencimento.'); } catch (err) { return mostrarErro('f-erro', err.message); }
+  alterar({ acao: 'corrigir', item: it }, $('f-ir'), (n) => n > 1 ? n + ' parcelas corrigidas.' : 'Lançamento corrigido.');
+}
+$('f-apagar').onclick = () => {
+  const todas = editando.parcelado && seg('f-todas') === 'todas';
+  const nome = todas ? editando.desc.match(PARCELA)[1] : editando.desc;
+  if (confirm((todas ? 'Apagar da planilha TODAS as parcelas, de todos os meses?' : 'Apagar da planilha?') + '\n\n' + nome + ', ' + (todas ? 'parcelas de ' : '') + real(Math.abs(editando.valor))))
+    alterar({ acao: 'apagar' }, $('f-apagar'), (n) => n > 1 ? n + ' parcelas apagadas.' : 'Lançamento apagado.');
+};
+async function voltarAtras() {
+  const v = guarda.ler('volta');
+  if (!v) return;
+  avisar('Desfazendo…', null, true);
+  try {
+    await pedir({ acao: 'voltar', volta: v.id, id: idDo({ voltar: v.id }) });
+    guarda.limpar('volta'); guarda.limpar('dados.');
+    avisar('Pronto, voltou como estava.'); carregar(true);
+  } catch (err) { if (err.vencido) { guarda.limpar('volta'); desenhar(); } avisar(err.message); }
+}
+
 PESSOAS.forEach((p) => $('r-quem').append(el('button', { type: 'button', textContent: p })));
 $('r-quem').querySelectorAll('button').forEach((b, i) => { b.dataset.v = PESSOAS[i]; });
 ligarSeg('r-quem', (v) => { quem = v; desenhar(); });
@@ -336,7 +445,7 @@ $('f-valor').addEventListener('input', () => { porValor(Math.min(centavos(), 999
 $('f-cat').onchange = () => montarSub();
 $('l-form').addEventListener('input', () => { mostrarErro('f-erro'); previa(); });
 ligarSeg('f-tipo', montarListas);
-ligarSeg('f-forma', (v) => { porSeg('f-status', v === 'Conta' ? 'Pago' : 'Pendente'); previa(); });
+ligarSeg('f-forma', (v) => { if (!editando) porSeg('f-status', v === 'Conta' ? 'Pago' : 'Pendente'); previa(); });
 ligarSeg('f-cada', previa);
 ligarSeg('f-resp'); ligarSeg('f-status');
 
@@ -420,6 +529,7 @@ $('l-desfazer').onclick = () => {
 };
 $('l-form').onsubmit = async (e) => {
   e.preventDefault();
+  if (editando) return salvarCorrecao();
   let it;
   try { it = lerForm(); } catch (err) { return mostrarErro('f-erro', err.message); }
   if (await gravar([it], $('f-ir'), 'f-erro')) {
@@ -466,9 +576,10 @@ function apiExemplo(p) {
   const L = { ordem: ['Alimentação', 'Transporte', 'Moradia', 'Saúde', 'Lazer', 'Renda Principal'],
     cats: { 'Alimentação': ['Mercado', 'Restaurante', 'Outros'], Transporte: ['Combustível', 'Aplicativo', 'Outros'], Moradia: ['Energia', 'Internet', 'Outros'], 'Saúde': ['Farmácia', 'Outros'], Lazer: ['Streaming', 'Outros'], 'Renda Principal': ['Renda Principal'] },
     insts: [{ nome: 'Banco A', dia: 9 }, { nome: 'Banco B', dia: 15 }] };
+  if (p.acao === 'corrigir' || p.acao === 'apagar') return Promise.resolve({ ok: true, qtd: 1 });
   if (p.acao === 'gravar') return Promise.resolve({ ok: true, qtd: 1, mes });
   if (p.acao === 'interpretar') return Promise.reject(new Error('No exemplo a leitura de mensagens fica desligada.'));
-  const x = (d, desc, valor, cat, sub, banco, q, o) => Object.assign({ data: somaMes(mes, -1) + '-' + d, venc: mes + '-09', desc, forn: '', valor, cat, sub, cartao: true, renda: false, entrada: false, banco, quem: q || 'Eu', pendente: true }, o);
+  const x = (d, desc, valor, cat, sub, banco, q, o) => Object.assign({ marca: 'exemplo', linha: 2, data: somaMes(mes, -1) + '-' + d, venc: mes + '-09', desc, forn: '', valor, cat, sub, cartao: true, renda: false, entrada: false, banco, quem: q || 'Eu', pendente: true }, o);
   return Promise.resolve({ ok: true, mes, listas: L, anterior: { Eu: 1410, Pai: 180, Mocinha: 95 },
     faturas: { 'Banco A': { real: 812.4, paga: false }, 'Banco B': { real: 310, paga: true } },
     itens: [

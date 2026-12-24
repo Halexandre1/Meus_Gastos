@@ -99,3 +99,17 @@ dialog::backdrop{background:rgba(0,0,0,.7)}
 dialog h2{margin:0;font-size:20px}
 dialog textarea{font-size:16px}
 a.bt{display:flex;align-items:center;justify-content:center;text-decoration:none;color:#04160b}
+input[type=search]{border-radius:10px}
+input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none}
+#r-busca{margin:4px 0 8px}
+#r-busca .bt{padding:0;font-size:15px;font-weight:400}
+.lanc{display:flex;width:100%;gap:14px;justify-content:space-between;align-items:baseline;text-align:left;padding:11px 0;border-bottom:1px solid var(--linha)}
+.lanc span{min-width:0;overflow-wrap:anywhere}
+.lanc small{display:block;color:var(--apoio);font-size:14px}
+.lanc em{font-style:normal;white-space:nowrap;font-variant-numeric:tabular-nums}
+.lanc:active{background:#121413}
+.contagem{color:var(--apoio);margin:8px 0 4px;font-size:15px}
+.cat .lanc{border-bottom:0;padding:8px 0;font-size:15px}
+.nota{font-size:14px}
+.perigo{color:var(--erro);border:1px solid #5c3430}
+.dupla:has(>[hidden]){grid-template-columns:1fr}

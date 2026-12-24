@@ -42,6 +42,10 @@
   </header>
   <div class="seg" id="r-quem" role="group" aria-label="De quem"></div>
   <p class="estado" id="r-estado" role="status"></p>
+  <div id="r-busca" hidden>
+    <input id="b-texto" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" placeholder="Buscar descrição, banco, valor…" aria-label="Buscar nos lançamentos do mês">
+    <button type="button" class="bt texto" id="b-voltar" hidden>Desfazer a última alteração</button>
+  </div>
   <div id="r-corpo"></div>
   <footer>
     <button type="button" class="bt texto" id="r-atualizar">Atualizar</button>
@@ -51,7 +55,7 @@
 </section>
 
 <section id="t-lancar" class="tela" hidden>
-  <h1 class="titulo">Lançar</h1>
+  <h1 class="titulo" id="l-titulo">Lançar</h1>
   <div class="seg" id="l-modo" role="group" aria-label="Como lançar">
     <button type="button" data-v="form" aria-pressed="true">Preencher</button>
     <button type="button" data-v="texto" aria-pressed="false">Escrever ou colar</button>
@@ -84,7 +88,7 @@
       </div></div>
     <div class="dupla">
       <label class="campo"><span>Banco</span><select id="f-inst"></select></label>
-      <label class="campo"><span>Parcelas</span><input id="f-parc" type="number" inputmode="numeric" min="1" max="60" value="1"></label>
+      <label class="campo" id="f-parc-c"><span>Parcelas</span><input id="f-parc" type="number" inputmode="numeric" min="1" max="60" value="1"></label>
     </div>
     <div class="campo" id="f-cada-c" hidden><span>O valor digitado é</span>
       <div class="seg" id="f-cada" role="group" aria-label="O valor digitado é">
@@ -101,7 +105,7 @@
     <details id="f-mais"><summary>Loja, vencimento e situação</summary>
       <div class="pilha">
         <label class="campo"><span>Loja ou fornecedor</span><input id="f-forn" maxlength="80" autocomplete="off"></label>
-        <label class="campo"><span>Vencimento, se for diferente do padrão</span><input id="f-venc" type="date"></label>
+        <label class="campo"><span id="f-venc-r">Vencimento, se for diferente do padrão</span><input id="f-venc" type="date"></label>
         <div class="campo"><span>Situação</span>
           <div class="seg" id="f-status" role="group" aria-label="Situação">
             <button type="button" data-v="Pendente" aria-pressed="true">Pendente</button>
@@ -109,15 +113,26 @@
           </div></div>
       </div>
     </details>
+    <div class="campo" id="f-todas-c" hidden><span>Alterar ou apagar</span>
+      <div class="seg" id="f-todas" role="group" aria-label="Alterar ou apagar">
+        <button type="button" data-v="uma" aria-pressed="true">Só esta parcela</button>
+        <button type="button" data-v="todas" aria-pressed="false">Todas as parcelas</button>
+      </div>
+      <p class="apoio nota" id="f-todas-n" hidden>O vencimento e a situação mudam só nesta parcela.</p></div>
     <p class="previa" id="f-previa"></p>
     <p class="erro" id="f-erro" role="alert" hidden></p>
     <button class="bt principal" id="f-ir">Gravar</button>
+    <div class="dupla" id="f-edicao" hidden>
+      <button type="button" class="bt perigo" id="f-apagar">Apagar</button>
+      <button type="button" class="bt texto" id="f-cancelar">Cancelar</button>
+    </div>
   </form>
-  <p class="ultimo"><button type="button" class="bt texto" id="l-desfazer">Desfazer o último lançamento do app</button></p>
+  <p class="ultimo" id="l-ultimo"><button type="button" class="bt texto" id="l-desfazer">Desfazer o último lançamento do app</button></p>
 </section>
 
 <nav id="abas" hidden>
   <button type="button" data-t="resumo">Resumo</button>
+  <button type="button" data-t="lista">Lançamentos</button>
   <button type="button" data-t="lancar">Lançar</button>
 </nav>
 
