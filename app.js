@@ -155,7 +155,8 @@ function receber(r) {
     guarda.por('dados.' + mesAtual, { d: r, em: p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + ' às ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) });
   }
   estado('');
-  montarListas(); desenhar();
+  if (!editando) montarListas(); // no meio de uma correção, não mexe nos campos
+  desenhar();
 }
 function estado(t, ruim) { $('r-estado').textContent = t; $('r-estado').classList.toggle('ruim', !!ruim); }
 
@@ -585,7 +586,8 @@ function montarListas() {
   if (entrada) cats.sort((a, b) => /^Renda/i.test(b) - /^Renda/i.test(a));
   opcoes($('f-cat'), cats, $('f-cat').value, 'Escolha');
   montarSub();
-  opcoes($('f-inst'), listas.insts.map((i) => i.nome), $('f-inst').value || (exemplo ? '' : guarda.ler('inst')), 'Escolha');
+  const novo = !$('f-inst').options.length; // primeira vez: sugere o último banco usado
+  opcoes($('f-inst'), listas.insts.map((i) => i.nome), novo && !exemplo ? guarda.ler('inst') : $('f-inst').value, 'Escolha');
   previa();
 }
 function montarSub(atual) {
@@ -606,6 +608,8 @@ function vencimento() {
   return b ? diaNoMes(somaMes(data.slice(0, 7), 1), b.dia) : '';
 }
 function previa() {
+  // conta fixa (água, luz, boleto) pode não ter banco; cartão sempre tem
+  if ($('f-inst').options.length) $('f-inst').options[0].textContent = seg('f-forma') === 'Conta' ? 'Nenhum' : 'Escolha';
   const n = parcelas();
   $('f-cada-c').hidden = n < 2;
   const c = centavos(), v = vencimento();
@@ -625,7 +629,7 @@ function limparForm() {
   ['f-valor', 'f-desc', 'f-forn', 'f-venc'].forEach((i) => { $(i).value = ''; });
   $('f-parc').value = 1; $('f-data').value = hojeISO(); $('f-cat').value = ''; $('f-mais').open = false;
   porSeg('f-tipo', 'gasto'); porSeg('f-forma', 'Cartão'); porSeg('f-cada', 'total'); porSeg('f-resp', 'Eu'); porSeg('f-status', 'Pendente');
-  mostrarErro('f-erro'); montarListas();
+  mostrarErro('f-erro'); $('f-inst').replaceChildren(); montarListas();
 }
 function preencher(it) {
   limparForm();
@@ -644,7 +648,7 @@ function lerForm() {
   if (!c) throw new Error('Digite o valor.');
   if (!$('f-desc').value.trim()) throw new Error('Digite a descrição.');
   if (!$('f-cat').value || !$('f-sub').value) throw new Error('Escolha a categoria e a subcategoria.');
-  if (!$('f-inst').value) throw new Error('Escolha o banco.');
+  if (!$('f-inst').value && seg('f-forma') === 'Cartão') throw new Error('Escolha o banco do cartão. Se for conta fixa, boleto ou Pix, marque "Conta ou Pix".');
   if (!$('f-data').value) throw new Error('Escolha a data da compra.');
   if (n < 1 || n > 60) throw new Error('As parcelas vão de 1 a 60.');
   return {
@@ -677,7 +681,7 @@ async function gravar(itens, botao, erroId) {
       r = await pedir({ acao: 'gravar', itens, id, confirmado: true });
     }
     pedido = { corpo: '', id: '' };
-    if (!exemplo) { guarda.limpar('dados.'); guarda.por('inst', itens[itens.length - 1].instituicao); guarda.por('ultimo', itens.map((i) => i.descricao + ', ' + (i.parcelas > 1 ? i.parcelas + 'x ' : '') + real(i.valor)).join('\n')); }
+    if (!exemplo) { guarda.limpar('dados.'); const b = itens[itens.length - 1].instituicao; if (b) guarda.por('inst', b); guarda.por('ultimo', itens.map((i) => i.descricao + ', ' + (i.parcelas > 1 ? i.parcelas + 'x ' : '') + real(i.valor)).join('\n')); }
     avisar(exemplo ? 'Exemplo: nada foi gravado.' : r.qtd > 1 ? r.qtd + ' linhas gravadas na planilha.' : 'Gravado na planilha.', exemplo ? null : desfazer);
     mesAtual = r.mes; quem = 'Todos'; carregar();
     return true;
