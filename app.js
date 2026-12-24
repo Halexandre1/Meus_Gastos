@@ -28,6 +28,9 @@ let editando = null;    // lançamento aberto para correção
 /* ---------- Formatos ---------- */
 const fmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const real = (v) => fmt.format(Math.round((v || 0) * 100) / 100 || 0);
+// Olhinho: esconde os números da tela do mês. Mensagens e formulários continuam com o valor de verdade.
+let oculto = guarda.ler('oculto') === true;
+const ver = (v) => (oculto ? 'R$ ••••' : real(v));
 const p2 = (n) => String(n).padStart(2, '0');
 const br = (iso) => iso ? iso.slice(8) + '/' + iso.slice(5, 7) : '';
 const nomeMes = (m) => MESES[Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4);
@@ -192,21 +195,21 @@ function desenhar() {
 
   const dif = r.gasto - r.anterior;
   const mesAntes = MESES[Number(somaMes(mesAtual, -1).slice(5)) - 1].toLowerCase();
-  corpo.append(el('div', { className: 'total' }, el('span', { textContent: 'Total gasto' }), el('strong', { textContent: real(r.gasto) }),
-    el('span', { textContent: !r.anterior ? r.qtd + (r.qtd === 1 ? ' lançamento' : ' lançamentos') : Math.abs(dif) < 0.005 ? 'Igual a ' + mesAntes : real(Math.abs(dif)) + (dif > 0 ? ' a mais que em ' : ' a menos que em ') + mesAntes })));
+  corpo.append(el('div', { className: 'total' }, el('span', { textContent: 'Total gasto' }), el('strong', { textContent: ver(r.gasto) }),
+    el('span', { textContent: !r.anterior ? r.qtd + (r.qtd === 1 ? ' lançamento' : ' lançamentos') : Math.abs(dif) < 0.005 ? 'Igual a ' + mesAntes : ver(Math.abs(dif)) + (dif > 0 ? ' a mais que em ' : ' a menos que em ') + mesAntes })));
 
   const devedor = DEVEDORES.includes(quem);
   if (devedor && dados.receber) blocoReceber(corpo);
   if (devedor) corpo.append(el('h2', { textContent: 'Com o banco' }));
-  const l = el('dl', { className: 'linhas' }, linha(devedor ? 'Falta você pagar' : 'Falta pagar', real(r.falta), '', r.falta > 0.004 ? 'alerta' : 'bom'));
-  if (r.receitas) l.append(linha('Receitas', real(r.receitas)), linha('Saldo', real(r.saldo), quem === 'Todos' ? 'Receitas menos os seus gastos' : '', r.saldo < 0 ? 'ruim' : 'bom'));
+  const l = el('dl', { className: 'linhas' }, linha(devedor ? 'Falta você pagar' : 'Falta pagar', ver(r.falta), '', r.falta > 0.004 ? 'alerta' : 'bom'));
+  if (r.receitas) l.append(linha('Receitas', ver(r.receitas)), linha('Saldo', ver(r.saldo), quem === 'Todos' ? 'Receitas menos os seus gastos' : '', r.saldo < 0 ? 'ruim' : 'bom'));
   corpo.append(l);
   if (quem === 'Todos' && dados.receber) {
     const linhas = DEVEDORES.map((q) => [q, saldoReceber(q)]).filter(([, s]) => s.devido || s.recebido || s.antes);
     if (linhas.length) corpo.append(el('h2', { textContent: 'A receber' }), el('div', { className: 'receb' }, linhas.map(([q, s]) =>
       el('button', { type: 'button', className: 'lanc', onclick: () => { quem = q; desenhar(); window.scrollTo(0, 0); } },
-        el('span', null, q, el('small', { textContent: [s.recebido ? 'Recebido ' + real(s.recebido) + ' de ' + real(s.devido) : '', textoAntes(s.antes)].filter(Boolean).join('. ') })),
-        el('em', { textContent: s.falta > 0 ? real(s.falta) : s.falta < 0 ? 'Sobrou ' + real(-s.falta) : 'Recebido', className: s.falta > 0 ? 'alerta' : 'bom' })))));
+        el('span', null, q, el('small', { textContent: [s.recebido ? 'Recebido ' + ver(s.recebido) + ' de ' + ver(s.devido) : '', textoAntes(s.antes)].filter(Boolean).join('. ') })),
+        el('em', { textContent: s.falta > 0 ? ver(s.falta) : s.falta < 0 ? 'Sobrou ' + ver(-s.falta) : 'Recebido', className: s.falta > 0 ? 'alerta' : 'bom' })))));
   }
   if (quem !== 'Todos' && r.qtd) corpo.append(el('button', { type: 'button', className: 'bt secundario', textContent: quem === 'Eu' ? 'Enviar meu resumo' : 'Enviar resumo para ' + (quem === 'Pai' ? 'o Pai' : 'a Mocinha'), onclick: abrirEnvio }));
 
@@ -215,8 +218,8 @@ function desenhar() {
     const maior = Math.max(cats[0][1].total, 0.01);
     corpo.append(el('h2', { textContent: 'Por categoria' }));
     cats.forEach(([nome, c]) => {
-      const barra = el('i'); barra.style.setProperty('--p', Math.max(0, c.total / maior * 100) + '%');
-      const det = el('details', { className: 'cat' }, el('summary', null, el('b', { textContent: nome }), el('span', { textContent: real(c.total) }), barra));
+      const barra = el('i'); barra.style.setProperty('--p', (oculto ? 0 : Math.max(0, c.total / maior * 100)) + '%');
+      const det = el('details', { className: 'cat' }, el('summary', null, el('b', { textContent: nome }), el('span', { textContent: ver(c.total) }), barra));
       det.addEventListener('toggle', () => { // monta a lista só quando abre
         if (det.open && det.children.length === 1) {
           det.append(...recentes(c.itens).map((x) => botaoLanc(x, false)));
@@ -239,18 +242,18 @@ function desenhar() {
       const temReal = f && f.real !== null && (f.real || !prev);
       if (quem === 'Todos' && temReal) {
         const d = Math.round((f.real - prev) * 100) / 100;
-        if (d) { atencao = true; notas.push((d > 0 ? 'Falta lançar ' : 'Lançado a mais ') + real(Math.abs(d))); } else if (!f.paga) notas.push('Valor da fatura confere');
+        if (d) { atencao = true; notas.push((d > 0 ? 'Falta lançar ' : 'Lançado a mais ') + ver(Math.abs(d))); } else if (!f.paga) notas.push('Valor da fatura confere');
       }
-      if (quem !== 'Todos' || !b) { lb.append(linha(b || 'Sem banco', real(prev), notas.join('. '))); return; }
+      if (quem !== 'Todos' || !b) { lb.append(linha(b || 'Sem banco', ver(prev), notas.join('. '))); return; }
       const classe = atencao ? 'alerta' : notas.length ? '' : 'bom';
       lb.append(el('button', { type: 'button', className: 'lanc', onclick: () => abrirFatura(b, prev) },
-        el('span', null, b, el('small', { textContent: notas.join('. ') || 'Informar a fatura', className: classe })), el('em', { textContent: real(prev) })));
+        el('span', null, b, el('small', { textContent: notas.join('. ') || 'Informar a fatura', className: classe })), el('em', { textContent: ver(prev) })));
     });
-    if (r.contas) lb.append(quem === 'Todos' ? el('div', { className: 'lanc' }, el('span', null, 'Contas e Pix'), el('em', { textContent: real(r.contas) })) : linha('Contas e Pix', real(r.contas)));
+    if (r.contas) lb.append(quem === 'Todos' ? el('div', { className: 'lanc' }, el('span', null, 'Contas e Pix'), el('em', { textContent: ver(r.contas) })) : linha('Contas e Pix', ver(r.contas)));
     corpo.append(lb);
   }
   if (r.entradas.length) {
-    corpo.append(el('h2', { textContent: 'Entradas' }), el('dl', { className: 'linhas' }, r.entradas.map((x) => linha(x.desc || x.sub, real(x.valor), [br(x.venc), x.banco].filter(Boolean).join(', '), 'bom'))));
+    corpo.append(el('h2', { textContent: 'Entradas' }), el('dl', { className: 'linhas' }, r.entradas.map((x) => linha(x.desc || x.sub, ver(x.valor), [br(x.venc), x.banco].filter(Boolean).join(', '), 'bom'))));
   }
 }
 
@@ -260,7 +263,7 @@ const recentes = (l) => l.slice().sort((a, b) => b.data.localeCompare(a.data) ||
 function botaoLanc(x, comCat) {
   return el('button', { type: 'button', className: 'lanc', onclick: () => editar(x) },
     el('span', null, x.desc || x.sub, el('small', { textContent: [br(x.data), x.banco, comCat ? x.cat : '', quem === 'Todos' && x.quem !== 'Eu' ? x.quem : ''].filter(Boolean).join(', ') })),
-    el('em', { textContent: x.valor > 0 ? '+ ' + real(x.valor) : real(-x.valor), className: x.valor > 0 ? 'bom' : '' }));
+    el('em', { textContent: x.valor > 0 ? '+ ' + ver(x.valor) : ver(-x.valor), className: x.valor > 0 ? 'bom' : '' }));
 }
 function desenharLista(corpo) {
   const v = guarda.ler('volta');
@@ -273,7 +276,7 @@ function desenharLista(corpo) {
   }));
   if (!achados.length) { corpo.append(el('p', { className: 'vazio', textContent: palavras.length ? 'Nada encontrado neste mês.' : 'Nenhum lançamento com vencimento neste mês.' })); return; }
   const gasto = achados.reduce((t, x) => t - (x.entrada ? 0 : x.valor), 0);
-  corpo.append(el('p', { className: 'contagem', textContent: achados.length + (achados.length === 1 ? ' lançamento, ' : ' lançamentos, ') + real(gasto) + ' em gastos' }));
+  corpo.append(el('p', { className: 'contagem', textContent: achados.length + (achados.length === 1 ? ' lançamento, ' : ' lançamentos, ') + ver(gasto) + ' em gastos' }));
   achados.forEach((x) => corpo.append(botaoLanc(x, true)));
 }
 $('b-texto').oninput = desenhar;
@@ -361,6 +364,9 @@ PESSOAS.forEach((p) => $('r-quem').append(el('button', { type: 'button', textCon
 $('r-quem').querySelectorAll('button').forEach((b, i) => { b.dataset.v = PESSOAS[i]; });
 ligarSeg('r-quem', (v) => { quem = v; desenhar(); });
 function mudarMes(k) { if (mesAtual) { mesAtual = somaMes(mesAtual, k); carregar(); } }
+function marcarOlho() { $('r-olho').setAttribute('aria-pressed', String(oculto)); $('r-olho').setAttribute('aria-label', oculto ? 'Mostrar valores' : 'Esconder valores'); }
+$('r-olho').onclick = () => { oculto = !oculto; guarda.por('oculto', oculto); marcarOlho(); const y = window.scrollY; desenhar(); window.scrollTo(0, y); };
+marcarOlho();
 $('r-ant').onclick = () => mudarMes(-1);
 $('r-prox').onclick = () => mudarMes(1);
 $('r-atualizar').onclick = async () => {
@@ -379,7 +385,7 @@ $('r-atualizar').onclick = async () => {
 const DEVEDORES = ['Pai', 'Mocinha'];
 const arred = (v) => Math.round(v * 100) / 100;
 const artigo = (q) => (q === 'Pai' ? 'do Pai' : 'da Mocinha');
-const textoAntes = (v) => (v > 0 ? 'Mais ' + real(v) + ' de meses anteriores' : v < 0 ? 'Crédito de ' + real(-v) + ' de meses anteriores' : '');
+const textoAntes = (v) => (v > 0 ? 'Mais ' + ver(v) + ' de meses anteriores' : v < 0 ? 'Crédito de ' + ver(-v) + ' de meses anteriores' : '');
 function saldoReceber(q) {
   const { devido, recebidos } = dados.receber;
   const meus = recebidos.filter((x) => x.quem === q);
@@ -397,11 +403,11 @@ function blocoReceber(corpo) {
   const fila = (nome, valor, classe, nota, tirar) => el('div', { className: 'lanc' }, el('span', null, nome, nota ? el('small', { textContent: nota }) : null), el('em', { textContent: valor, className: classe || '' }), tirar || null);
   s.lista.forEach((x) => {
     const t = el('button', { type: 'button', className: 'tirar', textContent: '×', onclick: () => tirarRecebimento(x) });
-    t.setAttribute('aria-label', 'Apagar recebimento de ' + real(x.valor));
-    b.append(fila('Recebido' + (x.data ? ' em ' + br(x.data) : ''), real(x.valor), 'bom', '', t));
+    t.setAttribute('aria-label', 'Apagar recebimento de ' + ver(x.valor));
+    b.append(fila('Recebido' + (x.data ? ' em ' + br(x.data) : ''), ver(x.valor), 'bom', '', t));
   });
-  b.append(s.falta > 0 ? fila('Falta receber', real(s.falta), 'alerta', textoAntes(s.antes))
-    : s.falta < 0 ? fila('Recebido a mais', real(-s.falta), 'bom', textoAntes(s.antes)) : fila('Tudo recebido', real(s.recebido), 'bom', textoAntes(s.antes)));
+  b.append(s.falta > 0 ? fila('Falta receber', ver(s.falta), 'alerta', textoAntes(s.antes))
+    : s.falta < 0 ? fila('Recebido a mais', ver(-s.falta), 'bom', textoAntes(s.antes)) : fila('Tudo recebido', ver(s.recebido), 'bom', textoAntes(s.antes)));
   corpo.append(b);
   if (s.falta > 0) corpo.append(el('button', { type: 'button', className: 'bt principal', textContent: 'Registrar recebimento', onclick: abrirReceber }));
 }
@@ -764,7 +770,7 @@ function apiExemplo(p) {
 // Protege de quem pega o aparelho na mão. O código fica só aqui, embaralhado, e não vai para a planilha.
 // Tempo sem usar, com o app aberto ou fora dele, até pedir o código de novo
 const TEMPOS = [1, 5, 15, 60];
-const folga = () => { const t = guarda.ler('tempo'); return (TEMPOS.includes(t) ? t : 5) * 60000; };
+const folga = () => { const t = guarda.ler('tempo'); return (TEMPOS.includes(t) ? t : 60) * 60000; };
 const trava = { modo: '', digitos: '', primeiro: '', saiu: 0, toque: Date.now(), ocupado: false, rosto: false };
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const deB64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
@@ -789,6 +795,10 @@ function pontos() {
   $('k-pontos').setAttribute('aria-label', n ? n + ' de 4 números digitados' : 'Nenhum número digitado');
 }
 const erroTrava = (t) => { $('k-erro').textContent = t || ''; };
+// Guarda a hora do último uso: se o iPhone fechar o app sozinho em segundo plano, ele reabre sem pedir o código dentro do prazo
+function anotarUso() { if (guarda.ler('uso') !== trava.toque) guarda.por('uso', trava.toque); }
+function usoRecente() { const t = Date.now() - (guarda.ler('uso') || 0); return t >= 0 && t < folga(); }
+function bloquear() { guarda.limpar('uso'); trancar(); }
 function trancar() { erroTrava(''); modoTrava('abrir'); esperar(); }
 function criarCodigo() { erroTrava(''); if (!guarda.ler('codigo')) modoTrava('criar'); }
 function destrancar() { trava.toque = Date.now(); trava.modo = ''; trava.digitos = ''; erroTrava(''); $('trava').close(); }
@@ -842,7 +852,7 @@ $('k-esqueci').onclick = () => {
   if (!confirm('Para criar outro código, o app vai apagar deste aparelho o endereço, a senha e os dados guardados. A planilha não muda.\n\nDepois é só conectar de novo com o endereço /exec e a APP_SENHA. Continuar?')) return;
   guarda.limpar(''); location.reload();
 };
-$('r-trancar').onclick = trancar;
+$('r-trancar').onclick = bloquear;
 $('r-codigo').onclick = () => { erroTrava(''); modoTrava('atual'); esperar(); };
 
 // Face ID ou Touch ID: o próprio aparelho confere; o código continua valendo
@@ -883,14 +893,15 @@ $('r-tempo').onchange = () => { guarda.por('tempo', Number($('r-tempo').value));
 // App aberto e parado na tela: conta desde o último toque
 ['pointerdown', 'keydown', 'scroll', 'input'].forEach((t) => document.addEventListener(t, () => { trava.toque = Date.now(); }, { capture: true, passive: true }));
 setInterval(() => {
-  if (cfg && !exemplo && !trava.modo && !trava.rosto && !document.hidden && guarda.ler('codigo') && Date.now() - trava.toque > folga()) trancar();
+  if (!cfg || exemplo || trava.modo || trava.rosto || document.hidden || !guarda.ler('codigo')) return;
+  if (Date.now() - trava.toque > folga()) bloquear(); else anotarUso();
 }, 5000);
 
 // Ao sair do app, cobre a tela na hora; ao voltar, decide se pede o código
 document.addEventListener('visibilitychange', () => {
   if (!cfg || exemplo || trava.rosto || !guarda.ler('codigo')) return;
-  if (document.hidden) { if (!trava.modo) { trava.saiu = trava.toque; trancar(); } } else if (trava.saiu) {
-    if (Date.now() - trava.saiu < folga() && trava.modo === 'abrir') destrancar(); else abrirComRosto();
+  if (document.hidden) { if (!trava.modo) { trava.saiu = trava.toque; anotarUso(); trancar(); } } else if (trava.saiu) {
+    if (Date.now() - trava.saiu < folga() && trava.modo === 'abrir') destrancar(); else { guarda.limpar('uso'); abrirComRosto(); }
     trava.saiu = 0;
   }
 });
@@ -898,7 +909,7 @@ document.addEventListener('visibilitychange', () => {
 /* ---------- Início ---------- */
 limparForm();
 if (cfg && URL_OK.test(cfg.url || '')) {
-  if (guarda.ler('codigo')) trancar(); else criarCodigo();
+  if (!guarda.ler('codigo')) criarCodigo(); else if (usoRecente()) trava.toque = guarda.ler('uso'); else bloquear();
   abrir('resumo'); carregar(); mostrarRosto();
   abrirComRosto();
 } else abrir('conectar');
