@@ -148,3 +148,4 @@ input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none}
 #r-olho .risco{display:none}
 #r-olho[aria-pressed=true]{color:var(--verde)}
 #r-olho[aria-pressed=true] .risco{display:block}
+dialog h2:focus,dialog h2:focus-visible{outline:none}
