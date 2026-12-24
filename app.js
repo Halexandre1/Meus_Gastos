@@ -64,6 +64,7 @@ async function pedir(corpo, conexao) {
     erro.semResposta = true;
     throw erro;
   }
+  if (j.erro === 'Pedido desconhecido.') j.erro = 'Essa função precisa do App.gs novo. Atualize o arquivo no Apps Script e publique uma nova versão.';
   if (!j.ok) throw Object.assign(new Error(j.erro || 'Não deu certo.'), j);
   return j;
 }
@@ -219,19 +220,23 @@ function desenhar() {
   if (quem === 'Todos') Object.keys(dados.faturas).forEach((b) => { if (dados.faturas[b].real && !nomes.includes(b)) nomes.push(b); });
   if (nomes.length || r.contas) {
     corpo.append(el('h2', { textContent: 'Por cartão e conta' }));
-    const lb = el('dl', { className: 'linhas' });
+    const lb = el(quem === 'Todos' ? 'div' : 'dl', { className: quem === 'Todos' ? 'faturas' : 'linhas' });
     nomes.sort((a, b) => (r.bancos[b] || 0) - (r.bancos[a] || 0)).forEach((b) => {
       const f = dados.faturas[b], prev = r.bancos[b] || 0;
       const notas = [];
       let atencao = false;
       if (f && f.paga) notas.push('Fatura paga');
-      if (quem === 'Todos' && f && f.real !== null && (f.real || !prev)) {
+      const temReal = f && f.real !== null && (f.real || !prev);
+      if (quem === 'Todos' && temReal) {
         const d = Math.round((f.real - prev) * 100) / 100;
-        if (d) { atencao = true; notas.push((d > 0 ? 'Falta lançar ' : 'Lançado a mais ') + real(Math.abs(d))); }
+        if (d) { atencao = true; notas.push((d > 0 ? 'Falta lançar ' : 'Lançado a mais ') + real(Math.abs(d))); } else if (!f.paga) notas.push('Valor da fatura confere');
       }
-      lb.append(linha(b || 'Sem banco', real(prev), notas.join('. '), '', atencao ? 'alerta' : ''));
+      if (quem !== 'Todos' || !b) { lb.append(linha(b || 'Sem banco', real(prev), notas.join('. '))); return; }
+      const classe = atencao ? 'alerta' : notas.length ? '' : 'bom';
+      lb.append(el('button', { type: 'button', className: 'lanc', onclick: () => abrirFatura(b, prev) },
+        el('span', null, b, el('small', { textContent: notas.join('. ') || 'Informar a fatura', className: classe })), el('em', { textContent: real(prev) })));
     });
-    if (r.contas) lb.append(linha('Contas e Pix', real(r.contas)));
+    if (r.contas) lb.append(quem === 'Todos' ? el('div', { className: 'lanc' }, el('span', null, 'Contas e Pix'), el('em', { textContent: real(r.contas) })) : linha('Contas e Pix', real(r.contas)));
     corpo.append(lb);
   }
   if (r.entradas.length) {
@@ -357,6 +362,50 @@ $('r-atualizar').onclick = async () => {
   const d = new Date();
   // sem resposta definida = você mudou de mês ou de tela no meio do caminho
   if (erro === undefined) $('aviso').hidden = true; else avisar(erro || 'Atualizado às ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + '.');
+};
+
+/* ---------- Fatura do cartão ---------- */
+let faturaAberta = null;
+const emCentavos = (c) => new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2 }).format(c / 100);
+function notaFatura() {
+  const { prev } = faturaAberta, t = $('t-real').value.replace(/\D/g, '');
+  const d = t ? Number(t) - Math.round(prev * 100) : 0;
+  $('t-prev').textContent = 'Lançado neste cartão: ' + real(prev) + '.' + (d ? (d > 0 ? ' Falta lançar ' : ' Lançado a mais ') + real(Math.abs(d) / 100) + '.' : t ? ' Confere com a fatura.' : '');
+}
+function abrirFatura(banco, prev) {
+  const f = dados.faturas[banco] || { real: null, paga: false };
+  faturaAberta = { banco, prev, mes: mesAtual };
+  $('t-titulo').textContent = 'Fatura ' + banco + ', ' + nomeMes(mesAtual).toLowerCase();
+  $('t-real').value = f.real !== null && (f.real || !prev) ? emCentavos(Math.round(f.real * 100)) : '';
+  $('t-usar').hidden = prev <= 0;
+  porSeg('t-paga', f.paga ? 'sim' : 'nao');
+  mostrarErro('t-erro'); notaFatura();
+  $('fatura').showModal(); $('t-titulo').focus();
+}
+$('t-real').addEventListener('input', () => {
+  const t = $('t-real').value.replace(/\D/g, '');
+  $('t-real').value = t ? emCentavos(Math.min(Number(t), 999999999)) : '';
+  notaFatura();
+});
+$('t-usar').onclick = () => { $('t-real').value = emCentavos(Math.round(faturaAberta.prev * 100)); notaFatura(); };
+ligarSeg('t-paga');
+$('t-fechar').onclick = () => $('fatura').close();
+$('t-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const a = faturaAberta, t = $('t-real').value.replace(/\D/g, '');
+  const p = { acao: 'fatura', mes: a.mes, banco: a.banco, real: t ? Number(t) / 100 : null, paga: seg('t-paga') === 'sim' };
+  mostrarErro('t-erro');
+  $('t-ir').disabled = true; $('t-ir').textContent = 'Salvando…';
+  try {
+    const r = await pedir(Object.assign({ id: idDo(p) }, p));
+    pedido = { corpo: '', id: '' };
+    if (dados && mesAtual === a.mes) { dados.faturas[a.banco] = { real: r.real, paga: r.paga }; desenhar(); }
+    if (!exemplo) guarda.limpar('dados.');
+    if (faturaAberta === a) $('fatura').close();
+    avisar(exemplo ? 'Exemplo: a planilha não muda.' : 'Fatura ' + a.banco + (r.paga ? ' marcada como paga.' : ' salva.'));
+    if (!exemplo) carregar(true);
+  } catch (err) { if (faturaAberta === a && $('fatura').open) mostrarErro('t-erro', err.message); else avisar(err.message); }
+  $('t-ir').disabled = false; $('t-ir').textContent = 'Salvar';
 };
 
 /* ---------- Enviar resumo por WhatsApp ou Telegram ---------- */
@@ -577,6 +626,7 @@ function apiExemplo(p) {
     cats: { 'Alimentação': ['Mercado', 'Restaurante', 'Outros'], Transporte: ['Combustível', 'Aplicativo', 'Outros'], Moradia: ['Energia', 'Internet', 'Outros'], 'Saúde': ['Farmácia', 'Outros'], Lazer: ['Streaming', 'Outros'], 'Renda Principal': ['Renda Principal'] },
     insts: [{ nome: 'Banco A', dia: 9 }, { nome: 'Banco B', dia: 15 }] };
   if (p.acao === 'corrigir' || p.acao === 'apagar') return Promise.resolve({ ok: true, qtd: 1 });
+  if (p.acao === 'fatura') return Promise.resolve({ ok: true, real: p.real, paga: p.paga });
   if (p.acao === 'gravar') return Promise.resolve({ ok: true, qtd: 1, mes });
   if (p.acao === 'interpretar') return Promise.reject(new Error('No exemplo a leitura de mensagens fica desligada.'));
   const x = (d, desc, valor, cat, sub, banco, q, o) => Object.assign({ marca: 'exemplo', linha: 2, data: somaMes(mes, -1) + '-' + d, venc: mes + '-09', desc, forn: '', valor, cat, sub, cartao: true, renda: false, entrada: false, banco, quem: q || 'Eu', pendente: true }, o);

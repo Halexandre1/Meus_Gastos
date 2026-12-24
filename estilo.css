@@ -113,3 +113,7 @@ input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none}
 .nota{font-size:14px}
 .perigo{color:var(--erro);border:1px solid #5c3430}
 .dupla:has(>[hidden]){grid-template-columns:1fr}
+#fatura .bt.texto{min-height:40px}
+.faturas{border-top:1px solid var(--linha)}
+.lanc small.bom{color:var(--verde)}
+.lanc small.alerta{color:var(--ambar)}

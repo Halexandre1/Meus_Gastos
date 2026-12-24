@@ -153,6 +153,22 @@
   </div>
 </dialog>
 
+<dialog id="fatura" aria-labelledby="t-titulo">
+  <h2 id="t-titulo" tabindex="-1"></h2>
+  <form id="t-form" class="pilha" novalidate>
+    <p class="apoio" id="t-prev"></p>
+    <label class="campo"><span>Valor real da fatura</span><input id="t-real" inputmode="numeric" autocomplete="off" placeholder="0,00"></label>
+    <button type="button" class="bt texto" id="t-usar">Usar o valor lançado</button>
+    <div class="seg" id="t-paga" role="group" aria-label="Situação da fatura">
+      <button type="button" data-v="nao" aria-pressed="true">Em aberto</button>
+      <button type="button" data-v="sim" aria-pressed="false">Paga</button>
+    </div>
+    <p class="erro" id="t-erro" role="alert" hidden></p>
+    <button class="bt principal" id="t-ir">Salvar</button>
+    <button type="button" class="bt texto" id="t-fechar">Fechar</button>
+  </form>
+</dialog>
+
 <div id="aviso" role="status" hidden><span></span><button type="button" hidden>Desfazer</button></div>
 
 <script src="app.js"></script>
