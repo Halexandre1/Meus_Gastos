@@ -115,11 +115,11 @@ $('f-conectar').onsubmit = async (e) => {
     const r = await pedir({ acao: 'mes' }, nova);
     cfg = nova; guarda.por('cfg', cfg);
     $('c-senha').value = '';
-    receber(r); abrir('resumo');
+    receber(r); abrir('resumo'); criarCodigo();
   } catch (err) { mostrarErro('c-erro', err.message); }
   $('c-ir').disabled = false; $('c-ir').textContent = 'Conectar';
 };
-$('c-exemplo').onclick = () => { exemplo = true; mesAtual = ''; $('r-exemplo').hidden = false; $('r-sair').hidden = true; abrir('resumo'); carregar(); };
+$('c-exemplo').onclick = () => { exemplo = true; mesAtual = ''; $('r-exemplo').hidden = false; ['r-sair', 'r-trancar', 'r-codigo', 'r-rosto'].forEach((i) => { $(i).hidden = true; }); abrir('resumo'); carregar(); };
 $('r-sair-exemplo').onclick = () => location.reload();
 $('r-sair').onclick = () => {
   if (!confirm('Apagar deste aparelho o endereço, a senha e os dados guardados? A planilha não muda.')) return;
@@ -760,8 +760,137 @@ function apiExemplo(p) {
     ] });
 }
 
+/* ---------- Tela bloqueada: código de 4 números ou Face ID ---------- */
+// Protege de quem pega o aparelho na mão. O código fica só aqui, embaralhado, e não vai para a planilha.
+const FOLGA = 60000; // voltou em menos de 1 minuto (do WhatsApp, por exemplo): não pede o código
+const trava = { modo: '', digitos: '', primeiro: '', saiu: 0, ocupado: false, rosto: false };
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const deB64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+
+async function embaralhar(codigo, sal) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(codigo), 'PBKDF2', false, ['deriveBits']);
+  return b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: 150000 }, k, 256));
+}
+const TITULOS = { abrir: 'Digite seu código', criar: 'Crie um código de 4 números', repetir: 'Digite o mesmo código outra vez', atual: 'Digite o código atual' };
+function modoTrava(modo) {
+  trava.modo = modo; trava.digitos = '';
+  $('k-titulo').textContent = TITULOS[modo];
+  $('k-esqueci').hidden = modo !== 'abrir';
+  $('k-cancelar').hidden = !(modo === 'atual' || ((modo === 'criar' || modo === 'repetir') && guarda.ler('codigo')));
+  $('k-rosto').style.visibility = modo === 'abrir' && guarda.ler('rosto') ? 'visible' : 'hidden';
+  pontos();
+  if (!$('trava').open) { $('trava').showModal(); $('trava').focus(); }
+}
+function pontos() {
+  const n = trava.digitos.length;
+  $('k-pontos').querySelectorAll('i').forEach((p, i) => p.classList.toggle('cheio', i < n));
+  $('k-pontos').setAttribute('aria-label', n ? n + ' de 4 números digitados' : 'Nenhum número digitado');
+}
+const erroTrava = (t) => { $('k-erro').textContent = t || ''; };
+function trancar() { erroTrava(''); modoTrava('abrir'); esperar(); }
+function criarCodigo() { erroTrava(''); if (!guarda.ler('codigo')) modoTrava('criar'); }
+function destrancar() { trava.modo = ''; trava.digitos = ''; erroTrava(''); $('trava').close(); }
+// a tecla Esc não pode fechar a tela bloqueada
+$('trava').addEventListener('cancel', (e) => e.preventDefault());
+$('trava').addEventListener('close', () => { if (trava.modo) $('trava').showModal(); });
+
+let relogioTrava;
+function esperar() {
+  clearTimeout(relogioTrava);
+  const e = guarda.ler('erros'), falta = e ? Math.ceil((e.ate - Date.now()) / 1000) : 0;
+  const preso = falta > 0 && (trava.modo === 'abrir' || trava.modo === 'atual');
+  $('k-teclas').querySelectorAll('[data-n]').forEach((b) => { b.disabled = preso; });
+  if (preso) { erroTrava('Muitas tentativas. Espere ' + falta + (falta === 1 ? ' segundo.' : ' segundos.')); relogioTrava = setTimeout(esperar, 1000); } else if (/^Muitas/.test($('k-erro').textContent)) erroTrava('');
+  return preso;
+}
+async function digitar(n) {
+  if (trava.ocupado || !trava.modo || trava.digitos.length >= 4 || esperar()) return;
+  erroTrava('');
+  trava.digitos += n; pontos();
+  if (trava.digitos.length < 4) return;
+  trava.ocupado = true;
+  const codigo = trava.digitos, modo = trava.modo;
+  try {
+    if (modo === 'criar') { await new Promise((r) => setTimeout(r, 150)); trava.primeiro = codigo; modoTrava('repetir'); return; }
+    if (modo === 'repetir') {
+      if (codigo !== trava.primeiro) { modoTrava('criar'); erroTrava('Os códigos não são iguais. Comece de novo.'); return; }
+      const sal = crypto.getRandomValues(new Uint8Array(16));
+      guarda.por('codigo', { sal: b64(sal), marca: await embaralhar(codigo, sal) });
+      if (!guarda.ler('codigo')) { modoTrava('criar'); erroTrava('Não consegui guardar o código neste aparelho.'); return; }
+      trava.primeiro = ''; destrancar(); avisar('Código criado.'); mostrarRosto();
+      return;
+    }
+    const c = guarda.ler('codigo');
+    if (c && await embaralhar(codigo, deB64(c.sal)) === c.marca) {
+      guarda.limpar('erros');
+      if (modo === 'atual') modoTrava('criar'); else destrancar();
+      return;
+    }
+    const n5 = ((guarda.ler('erros') || {}).n || 0) + 1;
+    // a partir do 5º erro: 30 s, 1 min, 2 min... até 15 min
+    guarda.por('erros', { n: n5, ate: n5 < 5 ? 0 : Date.now() + Math.min(900, 30 * 2 ** (n5 - 5)) * 1000 });
+    trava.digitos = ''; pontos(); erroTrava('Código errado.'); esperar();
+  } finally { trava.ocupado = false; }
+}
+$('k-teclas').addEventListener('click', (e) => { const b = e.target.closest('[data-n]'); if (b) digitar(b.dataset.n); });
+$('k-apagar').onclick = () => { if (!trava.ocupado) { trava.digitos = trava.digitos.slice(0, -1); pontos(); } };
+$('trava').addEventListener('keydown', (e) => { if (/^\d$/.test(e.key)) digitar(e.key); else if (e.key === 'Backspace') $('k-apagar').click(); });
+$('k-cancelar').onclick = destrancar;
+$('k-esqueci').onclick = () => {
+  if (!confirm('Para criar outro código, o app vai apagar deste aparelho o endereço, a senha e os dados guardados. A planilha não muda.\n\nDepois é só conectar de novo com o endereço /exec e a APP_SENHA. Continuar?')) return;
+  guarda.limpar(''); location.reload();
+};
+$('r-trancar').onclick = trancar;
+$('r-codigo').onclick = () => { erroTrava(''); modoTrava('atual'); esperar(); };
+
+// Face ID ou Touch ID: o próprio aparelho confere; o código continua valendo
+async function mostrarRosto() {
+  let tem = false;
+  try { tem = !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch (e) { /* sem suporte */ }
+  $('r-rosto').hidden = !tem || exemplo || !guarda.ler('codigo');
+  $('r-rosto').textContent = guarda.ler('rosto') ? 'Desativar Face ID' : 'Ativar Face ID';
+}
+$('r-rosto').onclick = async () => {
+  if (guarda.ler('rosto')) { guarda.limpar('rosto'); mostrarRosto(); return avisar('Face ID desativado.'); }
+  trava.rosto = true;
+  try {
+    const c = await navigator.credentials.create({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'Meus Gastos' },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'Meus Gastos', displayName: 'Meus Gastos' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' }, timeout: 60000 } });
+    guarda.por('rosto', b64(c.rawId)); mostrarRosto(); avisar('Face ID ativado.');
+  } catch (e) { avisar('O Face ID não foi ativado. O código continua valendo.'); }
+  trava.rosto = false;
+};
+async function abrirComRosto() {
+  if (trava.rosto || trava.modo !== 'abrir' || !guarda.ler('rosto')) return;
+  trava.rosto = true; erroTrava('');
+  try {
+    const r = await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)),
+      allowCredentials: [{ type: 'public-key', id: deB64(guarda.ler('rosto')), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
+    const conferido = new Uint8Array(r.response.authenticatorData)[32] & 4; // o aparelho reconheceu o dono
+    if (conferido && trava.modo === 'abrir') { guarda.limpar('erros'); destrancar(); }
+  } catch (e) { if (trava.modo === 'abrir') erroTrava('Use o código para entrar.'); }
+  trava.rosto = false;
+}
+$('k-rosto').onclick = abrirComRosto;
+
+// Ao sair do app, cobre a tela na hora; ao voltar, decide se pede o código
+document.addEventListener('visibilitychange', () => {
+  if (!cfg || exemplo || trava.rosto || !guarda.ler('codigo')) return;
+  if (document.hidden) { if (!trava.modo) { trava.saiu = Date.now(); trancar(); } } else if (trava.saiu) {
+    if (Date.now() - trava.saiu < FOLGA && trava.modo === 'abrir') destrancar(); else abrirComRosto();
+    trava.saiu = 0;
+  }
+});
+
 /* ---------- Início ---------- */
 limparForm();
-if (cfg && URL_OK.test(cfg.url || '')) { abrir('resumo'); carregar(); } else abrir('conectar');
+if (cfg && URL_OK.test(cfg.url || '')) {
+  if (guarda.ler('codigo')) trancar(); else criarCodigo();
+  abrir('resumo'); carregar(); mostrarRosto();
+  abrirComRosto();
+} else abrir('conectar');
 document.addEventListener('visibilitychange', () => { if (!document.hidden && cfg && !exemplo && !$('t-resumo').hidden) carregar(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

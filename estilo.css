@@ -122,3 +122,21 @@ input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none}
 .receb .tirar{width:44px;height:44px;margin:-8px -12px -8px 0;color:var(--apoio);font-size:22px}
 .receb em{margin-left:auto}
 #r-corpo .principal{width:100%;margin-top:16px}
+
+#trava{width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;background:var(--fundo);padding:calc(env(safe-area-inset-top) + 24px) 20px calc(env(safe-area-inset-bottom) + 16px);overflow:auto}
+#trava[open]{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0}
+#trava::backdrop{background:#000}
+#trava .marca{margin-bottom:8px}
+#trava h1{font-size:26px}
+#trava .apoio{margin-top:6px;text-align:center}
+#k-pontos{display:flex;gap:20px;margin:26px 0 8px}
+#k-pontos i{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--apoio)}
+#k-pontos i.cheio{background:var(--verde);border-color:var(--verde)}
+#k-erro{min-height:24px;text-align:center;font-size:15px}
+#k-teclas{display:grid;grid-template-columns:repeat(3,74px);gap:14px 22px;margin:10px 0 14px}
+#k-teclas button{height:74px;border-radius:50%;background:var(--campo);font-size:28px;user-select:none;-webkit-user-select:none}
+#k-teclas button:active{background:#323634}
+#k-teclas .acao{background:none;font-size:15px;color:var(--verde)}
+#k-teclas button:disabled{opacity:.4}
+@media (max-height:700px){#trava .marca{width:72px;height:72px}#k-pontos{margin-top:14px}#k-teclas{grid-template-columns:repeat(3,62px);gap:8px 22px;margin-top:4px}#k-teclas button{height:62px}}
+#trava:focus{outline:none}

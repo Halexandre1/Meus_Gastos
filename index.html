@@ -49,6 +49,9 @@
   <div id="r-corpo"></div>
   <footer>
     <button type="button" class="bt texto" id="r-atualizar">Atualizar</button>
+    <button type="button" class="bt texto" id="r-trancar">Bloquear agora</button>
+    <button type="button" class="bt texto" id="r-codigo">Trocar o código</button>
+    <button type="button" class="bt texto" id="r-rosto" hidden>Ativar Face ID</button>
     <button type="button" class="bt texto" id="r-sair">Desconectar este aparelho</button>
     <p>Feito por <b>HAlexandre</b> · <a href="https://www.linkedin.com/in/herbert-lemos/" target="_blank" rel="noopener">LinkedIn</a></p>
   </footer>
@@ -135,6 +138,30 @@
   <button type="button" data-t="lista">Lançamentos</button>
   <button type="button" data-t="lancar">Lançar</button>
 </nav>
+
+<dialog id="trava" tabindex="-1" aria-labelledby="k-titulo">
+  <img class="marca" src="logo-marca.png" alt="HAlexandre" width="112" height="112">
+  <h1>Meus Gastos</h1>
+  <p id="k-titulo" class="apoio"></p>
+  <div id="k-pontos" role="img" aria-label="Nenhum número digitado"><i></i><i></i><i></i><i></i></div>
+  <p class="erro" id="k-erro" role="alert"></p>
+  <div id="k-teclas">
+    <button type="button" data-n="1">1</button>
+    <button type="button" data-n="2">2</button>
+    <button type="button" data-n="3">3</button>
+    <button type="button" data-n="4">4</button>
+    <button type="button" data-n="5">5</button>
+    <button type="button" data-n="6">6</button>
+    <button type="button" data-n="7">7</button>
+    <button type="button" data-n="8">8</button>
+    <button type="button" data-n="9">9</button>
+    <button type="button" id="k-rosto" class="acao" aria-label="Entrar com Face ID">Face ID</button>
+    <button type="button" data-n="0">0</button>
+    <button type="button" id="k-apagar" class="acao" aria-label="Apagar número">Apagar</button>
+  </div>
+  <button type="button" class="bt texto" id="k-esqueci">Esqueci o código</button>
+  <button type="button" class="bt texto" id="k-cancelar" hidden>Cancelar</button>
+</dialog>
 
 <dialog id="enviar" aria-labelledby="e-titulo">
   <h2 id="e-titulo"></h2>
