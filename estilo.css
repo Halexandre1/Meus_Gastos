@@ -90,3 +90,12 @@ nav button[aria-current=page]{color:var(--verde);box-shadow:inset 0 2px var(--ve
 #aviso button{font-weight:700;text-decoration:underline;min-height:32px}
 #l-modo{margin-bottom:22px}
 select{padding-right:32px;background-image:linear-gradient(45deg,transparent 50%,var(--apoio) 50%),linear-gradient(-45deg,transparent 50%,var(--apoio) 50%);background-size:6px 6px;background-position:right 18px center,right 12px center;background-repeat:no-repeat;text-overflow:ellipsis}
+.secundario{border:1px solid var(--verde);color:var(--verde);width:100%;margin-top:18px}
+.ultimo{text-align:center;margin:20px 0 0}
+.ultimo .bt{font-weight:400;font-size:15px}
+dialog{width:calc(100% - 24px);max-width:520px;max-height:calc(100dvh - env(safe-area-inset-top) - 24px);background:#101211;color:var(--texto);border:1px solid var(--linha);border-radius:16px;padding:20px}
+dialog[open]{display:grid;gap:14px}
+dialog::backdrop{background:rgba(0,0,0,.7)}
+dialog h2{margin:0;font-size:20px}
+dialog textarea{font-size:16px}
+a.bt{display:flex;align-items:center;justify-content:center;text-decoration:none;color:#04160b}

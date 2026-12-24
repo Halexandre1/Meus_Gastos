@@ -113,12 +113,30 @@
     <p class="erro" id="f-erro" role="alert" hidden></p>
     <button class="bt principal" id="f-ir">Gravar</button>
   </form>
+  <p class="ultimo"><button type="button" class="bt texto" id="l-desfazer">Desfazer o último lançamento do app</button></p>
 </section>
 
 <nav id="abas" hidden>
   <button type="button" data-t="resumo">Resumo</button>
   <button type="button" data-t="lancar">Lançar</button>
 </nav>
+
+<dialog id="enviar" aria-labelledby="e-titulo">
+  <h2 id="e-titulo"></h2>
+  <div class="seg" id="e-tipo" role="group" aria-label="O que enviar">
+    <button type="button" data-v="lista" aria-pressed="true">Com a lista</button>
+    <button type="button" data-v="total" aria-pressed="false">Só os totais</button>
+  </div>
+  <textarea id="e-texto" rows="11" aria-label="Mensagem"></textarea>
+  <div class="dupla">
+    <a class="bt principal" id="e-zap" target="_blank" rel="noopener">WhatsApp</a>
+    <a class="bt principal" id="e-tg" target="_blank" rel="noopener">Telegram</a>
+  </div>
+  <div class="dupla">
+    <button type="button" class="bt texto" id="e-copiar">Copiar texto</button>
+    <button type="button" class="bt texto" id="e-fechar">Fechar</button>
+  </div>
+</dialog>
 
 <div id="aviso" role="status" hidden><span></span><button type="button" hidden>Desfazer</button></div>
 

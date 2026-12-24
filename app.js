@@ -189,6 +189,7 @@ function desenhar() {
   const l = el('dl', { className: 'linhas' }, linha('Falta pagar', real(r.falta), '', r.falta > 0.004 ? 'alerta' : 'bom'));
   if (r.receitas) l.append(linha('Receitas', real(r.receitas)), linha('Saldo', real(r.saldo), quem === 'Todos' ? 'Receitas menos os seus gastos' : '', r.saldo < 0 ? 'ruim' : 'bom'));
   corpo.append(l);
+  if (quem !== 'Todos' && r.qtd) corpo.append(el('button', { type: 'button', className: 'bt secundario', textContent: quem === 'Eu' ? 'Enviar meu resumo' : 'Enviar resumo para ' + (quem === 'Pai' ? 'o Pai' : 'a Mocinha'), onclick: abrirEnvio }));
 
   const cats = Object.entries(r.cats).sort((a, b) => b[1].total - a[1].total);
   if (cats.length) {
@@ -238,6 +239,45 @@ function mudarMes(k) { if (mesAtual) { mesAtual = somaMes(mesAtual, k); carregar
 $('r-ant').onclick = () => mudarMes(-1);
 $('r-prox').onclick = () => mudarMes(1);
 $('r-atualizar').onclick = carregar;
+
+/* ---------- Enviar resumo por WhatsApp ou Telegram ---------- */
+function textoResumo(d, q, comLista) {
+  const itens = d.itens.filter((x) => x.quem === q && !x.entrada);
+  const soma = (l) => l.reduce((t, x) => t - x.valor, 0);
+  const porVenc = {};
+  itens.forEach((x) => (porVenc[x.venc] || (porVenc[x.venc] = [])).push(x));
+  const partes = ['Resumo ' + (q === 'Mocinha' ? 'da Mocinha' : q === 'Pai' ? 'do Pai' : 'dos meus gastos') + ', ' + nomeMes(d.mes).toLowerCase().replace(' ', ' de ')];
+  Object.keys(porVenc).sort().forEach((v) => {
+    const l = porVenc[v].sort((a, b) => a.data.localeCompare(b.data));
+    partes.push('Vencimento ' + br(v) + ': ' + real(soma(l)) + (comLista ? '\n' + l.map((x) =>
+      '• ' + [br(x.data), x.desc || x.sub].filter(Boolean).join(' ') + (x.banco ? ' (' + x.banco + ')' : '') + ': ' + (x.valor > 0 ? 'estorno de ' + real(x.valor) : real(-x.valor))).join('\n') : ''));
+  });
+  partes.push('Total: ' + real(soma(itens)) + ' (' + itens.length + (itens.length === 1 ? ' lançamento)' : ' lançamentos)'));
+  // o espaço especial de "R$ 1,00" vira espaço comum
+  return partes.join('\n\n').replace(/\u00a0/g, ' ');
+}
+// No celular abre direto o aplicativo; no computador, a versão web.
+const CELULAR = /iPhone|iPad|Android/i.test(navigator.userAgent);
+function linksEnvio() {
+  const t = encodeURIComponent($('e-texto').value);
+  $('e-zap').href = (CELULAR ? 'whatsapp://send?text=' : 'https://web.whatsapp.com/send?text=') + t;
+  $('e-tg').href = (CELULAR ? 'tg://msg_url?url=' : 'https://t.me/share/url?url=') + t;
+  ['e-zap', 'e-tg'].forEach((i) => { if (CELULAR) $(i).removeAttribute('target'); });
+}
+function montarEnvio() { $('e-texto').value = textoResumo(dados, quem, seg('e-tipo') === 'lista'); $('e-texto').scrollTop = 0; linksEnvio(); }
+function abrirEnvio() {
+  $('e-titulo').textContent = quem === 'Eu' ? 'Enviar meu resumo' : 'Enviar resumo para ' + (quem === 'Pai' ? 'o Pai' : 'a Mocinha');
+  montarEnvio();
+  $('enviar').showModal();
+  $('e-titulo').tabIndex = -1; $('e-titulo').focus();
+}
+ligarSeg('e-tipo', montarEnvio);
+$('e-texto').addEventListener('input', linksEnvio);
+$('e-fechar').onclick = () => $('enviar').close();
+$('e-copiar').onclick = async () => {
+  try { await navigator.clipboard.writeText($('e-texto').value); } catch (e) { $('e-texto').select(); document.execCommand('copy'); }
+  $('enviar').close(); avisar('Texto copiado.');
+};
 
 /* ---------- Lançar: formulário ---------- */
 function opcoes(sel, itens, atual, vazio) {
@@ -346,7 +386,7 @@ async function gravar(itens, botao, erroId) {
       r = await pedir({ acao: 'gravar', itens, id, confirmado: true });
     }
     pedido = { corpo: '', id: '' };
-    if (!exemplo) { guarda.limpar('dados.'); guarda.por('inst', itens[itens.length - 1].instituicao); }
+    if (!exemplo) { guarda.limpar('dados.'); guarda.por('inst', itens[itens.length - 1].instituicao); guarda.por('ultimo', itens.map((i) => i.descricao + ', ' + (i.parcelas > 1 ? i.parcelas + 'x ' : '') + real(i.valor)).join('\n')); }
     avisar(exemplo ? 'Exemplo: nada foi gravado.' : r.qtd > 1 ? r.qtd + ' linhas gravadas na planilha.' : 'Gravado na planilha.', exemplo ? null : desfazer);
     mesAtual = r.mes; quem = 'Todos'; carregar();
     return true;
@@ -359,10 +399,15 @@ async function desfazer() {
   avisar('Desfazendo…');
   try {
     const r = await pedir({ acao: 'desfazer' });
-    guarda.limpar('dados.');
+    guarda.limpar('dados.'); guarda.limpar('ultimo');
     avisar(r.qtd > 1 ? r.qtd + ' linhas apagadas.' : 'Lançamento apagado.'); carregar();
   } catch (err) { avisar(err.message); }
 }
+$('l-desfazer').onclick = () => {
+  if (exemplo) return avisar('Exemplo: não há nada para desfazer.');
+  const u = guarda.ler('ultimo');
+  if (confirm('Apagar da planilha o último lançamento feito pelo app?' + (u ? '\n\n' + u : ''))) desfazer();
+};
 $('l-form').onsubmit = async (e) => {
   e.preventDefault();
   let it;
