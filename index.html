@@ -142,6 +142,11 @@
     <button type="button" data-v="lista" aria-pressed="true">Com a lista</button>
     <button type="button" data-v="total" aria-pressed="false">Só os totais</button>
   </div>
+  <div class="campo" id="e-saldo-c" hidden><span id="e-saldo-r">Incluir o que já recebi e o que falta?</span>
+    <div class="seg" id="e-saldo" role="group" aria-labelledby="e-saldo-r">
+      <button type="button" data-v="nao" aria-pressed="true">Não</button>
+      <button type="button" data-v="sim" aria-pressed="false">Sim</button>
+    </div></div>
   <textarea id="e-texto" rows="11" aria-label="Mensagem"></textarea>
   <div class="dupla">
     <a class="bt principal" id="e-zap" target="_blank" rel="noopener">WhatsApp</a>
@@ -151,6 +156,18 @@
     <button type="button" class="bt texto" id="e-copiar">Copiar texto</button>
     <button type="button" class="bt texto" id="e-fechar">Fechar</button>
   </div>
+</dialog>
+
+<dialog id="receber" aria-labelledby="v-titulo">
+  <h2 id="v-titulo" tabindex="-1"></h2>
+  <form id="v-form" class="pilha" novalidate>
+    <p class="apoio" id="v-nota"></p>
+    <label class="campo"><span>Quanto chegou</span><input id="v-valor" inputmode="numeric" autocomplete="off" placeholder="0,00"></label>
+    <label class="campo"><span>Quando</span><input id="v-data" type="date"></label>
+    <p class="erro" id="v-erro" role="alert" hidden></p>
+    <button class="bt principal" id="v-ir">Marcar como recebido</button>
+    <button type="button" class="bt texto" id="v-fechar">Fechar</button>
+  </form>
 </dialog>
 
 <dialog id="fatura" aria-labelledby="t-titulo">

@@ -195,9 +195,19 @@ function desenhar() {
   corpo.append(el('div', { className: 'total' }, el('span', { textContent: 'Total gasto' }), el('strong', { textContent: real(r.gasto) }),
     el('span', { textContent: !r.anterior ? r.qtd + (r.qtd === 1 ? ' lançamento' : ' lançamentos') : Math.abs(dif) < 0.005 ? 'Igual a ' + mesAntes : real(Math.abs(dif)) + (dif > 0 ? ' a mais que em ' : ' a menos que em ') + mesAntes })));
 
-  const l = el('dl', { className: 'linhas' }, linha('Falta pagar', real(r.falta), '', r.falta > 0.004 ? 'alerta' : 'bom'));
+  const devedor = DEVEDORES.includes(quem);
+  if (devedor && dados.receber) blocoReceber(corpo);
+  if (devedor) corpo.append(el('h2', { textContent: 'Com o banco' }));
+  const l = el('dl', { className: 'linhas' }, linha(devedor ? 'Falta você pagar' : 'Falta pagar', real(r.falta), '', r.falta > 0.004 ? 'alerta' : 'bom'));
   if (r.receitas) l.append(linha('Receitas', real(r.receitas)), linha('Saldo', real(r.saldo), quem === 'Todos' ? 'Receitas menos os seus gastos' : '', r.saldo < 0 ? 'ruim' : 'bom'));
   corpo.append(l);
+  if (quem === 'Todos' && dados.receber) {
+    const linhas = DEVEDORES.map((q) => [q, saldoReceber(q)]).filter(([, s]) => s.devido || s.recebido || s.antes);
+    if (linhas.length) corpo.append(el('h2', { textContent: 'A receber' }), el('div', { className: 'receb' }, linhas.map(([q, s]) =>
+      el('button', { type: 'button', className: 'lanc', onclick: () => { quem = q; desenhar(); window.scrollTo(0, 0); } },
+        el('span', null, q, el('small', { textContent: [s.recebido ? 'Recebido ' + real(s.recebido) + ' de ' + real(s.devido) : '', textoAntes(s.antes)].filter(Boolean).join('. ') })),
+        el('em', { textContent: s.falta > 0 ? real(s.falta) : s.falta < 0 ? 'Sobrou ' + real(-s.falta) : 'Recebido', className: s.falta > 0 ? 'alerta' : 'bom' })))));
+  }
   if (quem !== 'Todos' && r.qtd) corpo.append(el('button', { type: 'button', className: 'bt secundario', textContent: quem === 'Eu' ? 'Enviar meu resumo' : 'Enviar resumo para ' + (quem === 'Pai' ? 'o Pai' : 'a Mocinha'), onclick: abrirEnvio }));
 
   const cats = Object.entries(r.cats).sort((a, b) => b[1].total - a[1].total);
@@ -364,6 +374,90 @@ $('r-atualizar').onclick = async () => {
   if (erro === undefined) $('aviso').hidden = true; else avisar(erro || 'Atualizado às ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + '.');
 };
 
+/* ---------- A receber do Pai e da Mocinha ---------- */
+// Controle à parte do "pago" do banco: compara o gasto de cada um com o dinheiro que já chegou.
+const DEVEDORES = ['Pai', 'Mocinha'];
+const arred = (v) => Math.round(v * 100) / 100;
+const artigo = (q) => (q === 'Pai' ? 'do Pai' : 'da Mocinha');
+const textoAntes = (v) => (v > 0 ? 'Mais ' + real(v) + ' de meses anteriores' : v < 0 ? 'Crédito de ' + real(-v) + ' de meses anteriores' : '');
+function saldoReceber(q) {
+  const { devido, recebidos } = dados.receber;
+  const meus = recebidos.filter((x) => x.quem === q);
+  const soma = (l) => l.reduce((t, x) => t + x.valor, 0);
+  const lista = meus.filter((x) => x.mes === mesAtual);
+  const dev = arred(devido[q][mesAtual] || 0), rec = arred(soma(lista));
+  const devAntes = Object.keys(devido[q]).filter((m) => m < mesAtual).reduce((t, m) => t + arred(devido[q][m]), 0);
+  return { devido: dev, recebido: rec, falta: arred(dev - rec), antes: arred(devAntes - soma(meus.filter((x) => x.mes < mesAtual))), lista };
+}
+function blocoReceber(corpo) {
+  const s = saldoReceber(quem);
+  if (!s.devido && !s.recebido && !s.antes) return;
+  corpo.append(el('h2', { textContent: 'A receber ' + artigo(quem) }));
+  const b = el('div', { className: 'receb' });
+  const fila = (nome, valor, classe, nota, tirar) => el('div', { className: 'lanc' }, el('span', null, nome, nota ? el('small', { textContent: nota }) : null), el('em', { textContent: valor, className: classe || '' }), tirar || null);
+  s.lista.forEach((x) => {
+    const t = el('button', { type: 'button', className: 'tirar', textContent: '×', onclick: () => tirarRecebimento(x) });
+    t.setAttribute('aria-label', 'Apagar recebimento de ' + real(x.valor));
+    b.append(fila('Recebido' + (x.data ? ' em ' + br(x.data) : ''), real(x.valor), 'bom', '', t));
+  });
+  b.append(s.falta > 0 ? fila('Falta receber', real(s.falta), 'alerta', textoAntes(s.antes))
+    : s.falta < 0 ? fila('Recebido a mais', real(-s.falta), 'bom', textoAntes(s.antes)) : fila('Tudo recebido', real(s.recebido), 'bom', textoAntes(s.antes)));
+  corpo.append(b);
+  if (s.falta > 0) corpo.append(el('button', { type: 'button', className: 'bt principal', textContent: 'Registrar recebimento', onclick: abrirReceber }));
+}
+let recebendo = null;
+function abrirReceber() {
+  const s = saldoReceber(quem);
+  recebendo = { quem, mes: mesAtual };
+  $('v-titulo').textContent = 'Receber ' + artigo(quem) + ', ' + nomeMes(mesAtual).toLowerCase();
+  $('v-nota').textContent = 'Falta receber ' + real(s.falta) + '. Se veio só uma parte, mude o valor.';
+  $('v-valor').value = emCentavos(Math.round(s.falta * 100));
+  $('v-data').value = hojeISO();
+  mostrarErro('v-erro');
+  $('receber').showModal(); $('v-titulo').focus();
+}
+$('v-valor').addEventListener('input', () => {
+  const t = $('v-valor').value.replace(/\D/g, '');
+  $('v-valor').value = Number(t) ? emCentavos(Math.min(Number(t), 999999999)) : '';
+});
+$('v-fechar').onclick = () => $('receber').close();
+function aplicarRecebidos(r) {
+  if (!exemplo) guarda.limpar('dados.');
+  if (dados && dados.receber && r.recebidos) dados.receber.recebidos = r.recebidos;
+  const y = window.scrollY; desenhar(); window.scrollTo(0, y);
+  if (!exemplo) carregar(true);
+}
+$('v-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const a = recebendo, c = Number($('v-valor').value.replace(/\D/g, ''));
+  if (!c) return mostrarErro('v-erro', 'Digite o valor recebido.');
+  if (!$('v-data').value) return mostrarErro('v-erro', 'Escolha a data.');
+  const p = { acao: 'receber', mes: a.mes, quem: a.quem, valor: c / 100, data: $('v-data').value };
+  mostrarErro('v-erro');
+  $('v-ir').disabled = true; $('v-ir').textContent = 'Salvando…';
+  try {
+    const r = await pedir(Object.assign({ id: idDo(p) }, p));
+    pedido = { corpo: '', id: '' };
+    if (recebendo === a) $('receber').close();
+    aplicarRecebidos(r);
+    avisar(exemplo ? 'Exemplo: a planilha não muda.' : 'Recebimento de ' + real(p.valor) + ' registrado.');
+  } catch (err) {
+    const t = err.semResposta ? err.message + ' Toque de novo: não registra duas vezes.' : err.message;
+    if (recebendo === a && $('receber').open) mostrarErro('v-erro', t); else avisar(t);
+  }
+  $('v-ir').disabled = false; $('v-ir').textContent = 'Marcar como recebido';
+};
+async function tirarRecebimento(x) {
+  if (!confirm('Apagar este recebimento?\n\n' + x.quem + ', ' + real(x.valor) + (x.data ? ' em ' + br(x.data) : ''))) return;
+  avisar('Apagando…', null, true);
+  const p = { acao: 'apagarRecebimento', linha: x.linha, marca: x.marca };
+  try {
+    const r = await pedir(Object.assign({ id: idDo(p) }, p));
+    pedido = { corpo: '', id: '' };
+    aplicarRecebidos(r); avisar(exemplo ? 'Exemplo: a planilha não muda.' : 'Recebimento apagado.');
+  } catch (err) { avisar(err.message); }
+}
+
 /* ---------- Fatura do cartão ---------- */
 let faturaAberta = null;
 const emCentavos = (c) => new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2 }).format(c / 100);
@@ -446,14 +540,23 @@ function linksEnvio() {
   $('e-tg').href = (CELULAR ? 'tg://msg_url?url=' : 'https://t.me/share/url?url=') + t;
   ['e-zap', 'e-tg'].forEach((i) => { if (CELULAR) $(i).removeAttribute('target'); });
 }
-function montarEnvio() { $('e-texto').value = textoResumo(dados, quem, seg('e-tipo') === 'lista'); $('e-texto').scrollTop = 0; linksEnvio(); }
+function textoSaldo() {
+  const s = saldoReceber(quem), total = arred(s.falta + s.antes);
+  return ('\n\nJá recebi: ' + real(s.recebido) + (s.antes > 0 ? '\nDe meses anteriores: ' + real(s.antes) : s.antes < 0 ? '\nCrédito de meses anteriores: ' + real(-s.antes) : '')
+    + (total > 0 ? '\nFalta: ' + real(total) : total < 0 ? '\nCrédito: ' + real(-total) : '\nTudo certo, não falta nada.')).replace(/\u00a0/g, ' ');
+}
+function montarEnvio() { $('e-texto').value = textoResumo(dados, quem, seg('e-tipo') === 'lista') + (!$('e-saldo-c').hidden && seg('e-saldo') === 'sim' ? textoSaldo() : ''); $('e-texto').scrollTop = 0; linksEnvio(); }
 function abrirEnvio() {
   $('e-titulo').textContent = quem === 'Eu' ? 'Enviar meu resumo' : 'Enviar resumo para ' + (quem === 'Pai' ? 'o Pai' : 'a Mocinha');
+  const s = DEVEDORES.includes(quem) && dados.receber ? saldoReceber(quem) : null;
+  $('e-saldo-c').hidden = !s || (!s.recebido && !s.antes);
+  porSeg('e-saldo', 'nao');
   montarEnvio();
   $('enviar').showModal();
   $('e-titulo').tabIndex = -1; $('e-titulo').focus();
 }
 ligarSeg('e-tipo', montarEnvio);
+ligarSeg('e-saldo', montarEnvio);
 $('e-texto').addEventListener('input', linksEnvio);
 $('e-fechar').onclick = () => $('enviar').close();
 $('e-copiar').onclick = async () => {
@@ -640,11 +743,13 @@ function apiExemplo(p) {
     cats: { 'Alimentação': ['Mercado', 'Restaurante', 'Outros'], Transporte: ['Combustível', 'Aplicativo', 'Outros'], Moradia: ['Energia', 'Internet', 'Outros'], 'Saúde': ['Farmácia', 'Outros'], Lazer: ['Streaming', 'Outros'], 'Renda Principal': ['Renda Principal'] },
     insts: [{ nome: 'Banco A', dia: 9 }, { nome: 'Banco B', dia: 15 }] };
   if (p.acao === 'corrigir' || p.acao === 'apagar') return Promise.resolve({ ok: true, qtd: 1 });
+  if (p.acao === 'receber' || p.acao === 'apagarRecebimento') return Promise.resolve({ ok: true });
   if (p.acao === 'fatura') return Promise.resolve({ ok: true, real: p.real, paga: p.paga });
   if (p.acao === 'gravar') return Promise.resolve({ ok: true, qtd: 1, mes });
   if (p.acao === 'interpretar') return Promise.reject(new Error('No exemplo a leitura de mensagens fica desligada.'));
   const x = (d, desc, valor, cat, sub, banco, q, o) => Object.assign({ marca: 'exemplo', linha: 2, data: somaMes(mes, -1) + '-' + d, venc: mes + '-09', desc, forn: '', valor, cat, sub, cartao: true, renda: false, entrada: false, banco, quem: q || 'Eu', pendente: true }, o);
   return Promise.resolve({ ok: true, mes, listas: L, anterior: { Eu: 1410, Pai: 180, Mocinha: 95 },
+    receber: { devido: { Pai: { [mes]: 96.4 }, Mocinha: { [mes]: 64.6 } }, recebidos: [{ linha: 2, marca: 'x', data: mes + '-10', mes, quem: 'Mocinha', valor: 30 }] },
     faturas: { 'Banco A': { real: 812.4, paga: false }, 'Banco B': { real: 310, paga: true } },
     itens: [
       x('05', 'Mercado', -412.3, 'Alimentação', 'Mercado', 'Banco A'), x('12', 'Almoço', -58.9, 'Alimentação', 'Restaurante', 'Banco A'),

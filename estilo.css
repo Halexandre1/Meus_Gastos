@@ -117,3 +117,8 @@ input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none}
 .faturas{border-top:1px solid var(--linha)}
 .lanc small.bom{color:var(--verde)}
 .lanc small.alerta{color:var(--ambar)}
+.receb{border-top:1px solid var(--linha)}
+.receb .lanc{align-items:center}
+.receb .tirar{width:44px;height:44px;margin:-8px -12px -8px 0;color:var(--apoio);font-size:22px}
+.receb em{margin-left:auto}
+#r-corpo .principal{width:100%;margin-top:16px}
