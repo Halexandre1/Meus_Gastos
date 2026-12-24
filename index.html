@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Meus Gastos">
+<title>Meus Gastos · HAlexandre</title>
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+
+<section id="t-conectar" class="tela" hidden>
+  <img class="marca" src="logo-marca.png" alt="HAlexandre" width="112" height="112">
+  <h1>Meus Gastos</h1>
+  <p class="apoio">Ligue o app à sua planilha. Você faz isso uma vez só neste aparelho.</p>
+  <form id="f-conectar" class="pilha" novalidate>
+    <label class="campo"><span>Endereço do Apps Script</span>
+      <input id="c-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <label class="campo"><span>Senha do app (APP_SENHA)</span>
+      <input id="c-senha" type="password" autocomplete="current-password"></label>
+    <p class="erro" id="c-erro" role="alert" hidden></p>
+    <button class="bt principal" id="c-ir">Conectar</button>
+    <button class="bt texto" type="button" id="c-exemplo">Ver com dados de exemplo</button>
+  </form>
+</section>
+
+<section id="t-resumo" class="tela" hidden>
+  <p class="faixa" id="r-exemplo" hidden>Dados de exemplo. <button type="button" id="r-sair-exemplo">Conectar minha planilha</button></p>
+  <header class="mes">
+    <button type="button" id="r-ant" aria-label="Mês anterior">‹</button>
+    <h1 id="r-mes"></h1>
+    <button type="button" id="r-prox" aria-label="Próximo mês">›</button>
+  </header>
+  <div class="seg" id="r-quem" role="group" aria-label="De quem"></div>
+  <p class="estado" id="r-estado" role="status"></p>
+  <div id="r-corpo"></div>
+  <footer>
+    <button type="button" class="bt texto" id="r-atualizar">Atualizar</button>
+    <button type="button" class="bt texto" id="r-sair">Desconectar este aparelho</button>
+    <p>Feito por <b>HAlexandre</b> · <a href="https://www.linkedin.com/in/herbert-lemos/" target="_blank" rel="noopener">LinkedIn</a></p>
+  </footer>
+</section>
+
+<section id="t-lancar" class="tela" hidden>
+  <h1 class="titulo">Lançar</h1>
+  <div class="seg" id="l-modo" role="group" aria-label="Como lançar">
+    <button type="button" data-v="form" aria-pressed="true">Preencher</button>
+    <button type="button" data-v="texto" aria-pressed="false">Escrever ou colar</button>
+  </div>
+
+  <div id="l-texto" class="pilha" hidden>
+    <label class="campo"><span>Gasto ou SMS do banco</span>
+      <textarea id="x-texto" rows="6" placeholder="mercado 87,30 nubank"></textarea></label>
+    <p class="erro" id="x-erro" role="alert" hidden></p>
+    <button type="button" class="bt principal" id="x-ir">Interpretar</button>
+    <p class="apoio">Nada é gravado agora. Você confere antes.</p>
+    <div id="x-lista"></div>
+  </div>
+
+  <form id="l-form" class="pilha" novalidate>
+    <div class="seg" id="f-tipo" role="group" aria-label="Tipo">
+      <button type="button" data-v="gasto" aria-pressed="true">Gasto</button>
+      <button type="button" data-v="entrada" aria-pressed="false">Entrada ou estorno</button>
+    </div>
+    <label class="valor"><span>R$</span><input id="f-valor" inputmode="numeric" autocomplete="off" placeholder="0,00" aria-label="Valor em reais"></label>
+    <label class="campo"><span>Descrição</span><input id="f-desc" maxlength="120" autocomplete="off" placeholder="Mercado"></label>
+    <div class="dupla">
+      <label class="campo"><span>Categoria</span><select id="f-cat"></select></label>
+      <label class="campo"><span>Subcategoria</span><select id="f-sub"></select></label>
+    </div>
+    <div class="campo"><span>Pagamento</span>
+      <div class="seg" id="f-forma" role="group" aria-label="Forma de pagamento">
+        <button type="button" data-v="Cartão" aria-pressed="true">Cartão</button>
+        <button type="button" data-v="Conta" aria-pressed="false">Conta ou Pix</button>
+      </div></div>
+    <div class="dupla">
+      <label class="campo"><span>Banco</span><select id="f-inst"></select></label>
+      <label class="campo"><span>Parcelas</span><input id="f-parc" type="number" inputmode="numeric" min="1" max="60" value="1"></label>
+    </div>
+    <div class="campo" id="f-cada-c" hidden><span>O valor digitado é</span>
+      <div class="seg" id="f-cada" role="group" aria-label="O valor digitado é">
+        <button type="button" data-v="total" aria-pressed="true">O total</button>
+        <button type="button" data-v="cada" aria-pressed="false">De cada parcela</button>
+      </div></div>
+    <div class="campo"><span>De quem</span>
+      <div class="seg" id="f-resp" role="group" aria-label="De quem">
+        <button type="button" data-v="Eu" aria-pressed="true">Eu</button>
+        <button type="button" data-v="Pai" aria-pressed="false">Pai</button>
+        <button type="button" data-v="Mocinha" aria-pressed="false">Mocinha</button>
+      </div></div>
+    <label class="campo"><span>Data da compra</span><input id="f-data" type="date"></label>
+    <details id="f-mais"><summary>Loja, vencimento e situação</summary>
+      <div class="pilha">
+        <label class="campo"><span>Loja ou fornecedor</span><input id="f-forn" maxlength="80" autocomplete="off"></label>
+        <label class="campo"><span>Vencimento, se for diferente do padrão</span><input id="f-venc" type="date"></label>
+        <div class="campo"><span>Situação</span>
+          <div class="seg" id="f-status" role="group" aria-label="Situação">
+            <button type="button" data-v="Pendente" aria-pressed="true">Pendente</button>
+            <button type="button" data-v="Pago" aria-pressed="false">Pago</button>
+          </div></div>
+      </div>
+    </details>
+    <p class="previa" id="f-previa"></p>
+    <p class="erro" id="f-erro" role="alert" hidden></p>
+    <button class="bt principal" id="f-ir">Gravar</button>
+  </form>
+</section>
+
+<nav id="abas" hidden>
+  <button type="button" data-t="resumo">Resumo</button>
+  <button type="button" data-t="lancar">Lançar</button>
+</nav>
+
+<div id="aviso" role="status" hidden><span></span><button type="button" hidden>Desfazer</button></div>
+
+<script src="app.js"></script>
+</body>
+</html>

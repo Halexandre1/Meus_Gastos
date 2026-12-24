@@ -1,0 +1,432 @@
+/* HAlexandre · Meus Gastos
+   Este arquivo é público: aqui não há senha, chave nem gasto nenhum.
+   O endereço e a senha são digitados no aparelho e ficam só nele. */
+'use strict';
+const $ = (id) => document.getElementById(id);
+const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const PESSOAS = ['Todos', 'Eu', 'Pai', 'Mocinha'];
+const URL_OK = /^https:\/\/script\.google\.com\/(a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/;
+
+/* ---------- Guardado no aparelho ---------- */
+const guarda = {
+  ler(k) { try { return JSON.parse(localStorage.getItem('mg.' + k)); } catch (e) { return null; } },
+  por(k, v) { try { localStorage.setItem('mg.' + k, JSON.stringify(v)); } catch (e) { /* sem espaço: segue sem guardar */ } },
+  limpar(prefixo) {
+    try { Object.keys(localStorage).filter((k) => k.startsWith('mg.' + prefixo)).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* nada */ }
+  }
+};
+
+let cfg = guarda.ler('cfg');
+let exemplo = false;
+let dados = null;
+let mesAtual = guarda.ler('mes') || '';
+let quem = 'Todos';
+let listas = guarda.ler('listas');
+
+/* ---------- Formatos ---------- */
+const fmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const real = (v) => fmt.format(Math.round((v || 0) * 100) / 100 || 0);
+const p2 = (n) => String(n).padStart(2, '0');
+const br = (iso) => iso ? iso.slice(8) + '/' + iso.slice(5, 7) : '';
+const nomeMes = (m) => MESES[Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4);
+const hojeISO = () => { const d = new Date(); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); };
+function somaMes(m, k) { const t = Number(m.slice(0, 4)) * 12 + Number(m.slice(5)) - 1 + k; return Math.floor(t / 12) + '-' + p2(t % 12 + 1); }
+function diaNoMes(m, dia) { return m + '-' + p2(Math.min(dia, new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0).getDate())); }
+function el(tag, props, ...filhos) {
+  const e = document.createElement(tag);
+  Object.assign(e, props || {});
+  filhos.flat().forEach((f) => { if (f != null && f !== '') e.append(f); });
+  return e;
+}
+function mostrarErro(id, t) { $(id).textContent = t || ''; $(id).hidden = !t; }
+
+/* ---------- Conversa com a planilha ---------- */
+async function pedir(corpo, conexao) {
+  if (exemplo) return apiExemplo(corpo);
+  const c = conexao || cfg;
+  let resp;
+  try {
+    // text/plain evita a consulta prévia (OPTIONS), que o Apps Script não responde
+    resp = await fetch(c.url, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ senha: c.senha }, corpo)), signal: AbortSignal.timeout(75000)
+    });
+  } catch (e) {
+    const erro = new Error(navigator.onLine === false ? 'Sem internet.' : 'A planilha não respondeu.' + (conexao ? ' Confira a internet e se a implantação está como "Qualquer pessoa".' : ' Confira a internet.'));
+    erro.semResposta = true;
+    throw erro;
+  }
+  let j;
+  try { j = JSON.parse(await resp.text()); } catch (e) {
+    const erro = new Error('O Google devolveu uma página no lugar dos dados. Confira se a implantação é "App da Web", com acesso "Qualquer pessoa".');
+    erro.semResposta = true;
+    throw erro;
+  }
+  if (!j.ok) throw Object.assign(new Error(j.erro || 'Não deu certo.'), j);
+  return j;
+}
+
+/* ---------- Telas ---------- */
+function abrir(t) {
+  ['conectar', 'resumo', 'lancar'].forEach((n) => { $('t-' + n).hidden = n !== t; });
+  $('abas').hidden = t === 'conectar';
+  document.querySelectorAll('#abas button').forEach((b) => {
+    if (b.dataset.t === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('#abas button').forEach((b) => { b.onclick = () => abrir(b.dataset.t); });
+
+function ligarSeg(id, aoMudar) {
+  $(id).addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b) { porSeg(id, b.dataset.v); if (aoMudar) aoMudar(b.dataset.v); }
+  });
+}
+function porSeg(id, v) { $(id).querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))); }
+function seg(id) { return $(id).querySelector('[aria-pressed=true]').dataset.v; }
+
+let relogioAviso;
+function avisar(texto, desfazer) {
+  clearTimeout(relogioAviso);
+  $('aviso').firstElementChild.textContent = texto;
+  const b = $('aviso').lastElementChild;
+  b.hidden = !desfazer;
+  b.onclick = desfazer || null;
+  $('aviso').hidden = false;
+  relogioAviso = setTimeout(() => { $('aviso').hidden = true; }, desfazer ? 12000 : 5000);
+}
+
+/* ---------- Conectar ---------- */
+$('f-conectar').onsubmit = async (e) => {
+  e.preventDefault();
+  const nova = { url: $('c-url').value.trim(), senha: $('c-senha').value.trim() };
+  if (!URL_OK.test(nova.url)) return mostrarErro('c-erro', 'O endereço começa com https://script.google.com e termina em /exec.');
+  if (!nova.senha) return mostrarErro('c-erro', 'Digite a senha.');
+  mostrarErro('c-erro');
+  $('c-ir').disabled = true; $('c-ir').textContent = 'Conectando…';
+  try {
+    const r = await pedir({ acao: 'mes' }, nova);
+    cfg = nova; guarda.por('cfg', cfg);
+    $('c-senha').value = '';
+    receber(r); abrir('resumo');
+  } catch (err) { mostrarErro('c-erro', err.message); }
+  $('c-ir').disabled = false; $('c-ir').textContent = 'Conectar';
+};
+$('c-exemplo').onclick = () => { exemplo = true; mesAtual = ''; $('r-exemplo').hidden = false; $('r-sair').hidden = true; abrir('resumo'); carregar(); };
+$('r-sair-exemplo').onclick = () => location.reload();
+$('r-sair').onclick = () => {
+  if (!confirm('Apagar deste aparelho o endereço, a senha e os dados guardados? A planilha não muda.')) return;
+  guarda.limpar(''); location.reload();
+};
+
+/* ---------- Resumo ---------- */
+let vez = 0;
+async function carregar() {
+  const minha = ++vez;
+  const guardado = !exemplo && mesAtual ? guarda.ler('dados.' + mesAtual) : null;
+  if (guardado) { dados = guardado.d; desenhar(); } else if (mesAtual) { dados = null; desenhar(); }
+  estado(guardado ? 'Atualizando…' : 'Buscando na planilha…');
+  try {
+    const r = await pedir({ acao: 'mes', mes: mesAtual });
+    if (minha === vez) receber(r);
+  } catch (err) {
+    if (minha !== vez) return;
+    if (err.senha) { $('c-url').value = cfg.url; mostrarErro('c-erro', 'A senha mudou. Digite a nova.'); abrir('conectar'); return; }
+    estado(err.message + (guardado ? ' Mostrando o que foi buscado em ' + guardado.em + '.' : ''), true);
+  }
+}
+function receber(r) {
+  dados = r; mesAtual = r.mes; listas = r.listas;
+  if (!exemplo) {
+    const d = new Date();
+    guarda.por('mes', mesAtual); guarda.por('listas', listas);
+    guarda.por('dados.' + mesAtual, { d: r, em: p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + ' às ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) });
+  }
+  estado('');
+  montarListas(); desenhar();
+}
+function estado(t, ruim) { $('r-estado').textContent = t; $('r-estado').classList.toggle('ruim', !!ruim); }
+
+function contas(d, q) {
+  const itens = d.itens.filter((x) => q === 'Todos' || x.quem === q);
+  const r = { gasto: 0, gastoEu: 0, receitas: 0, falta: 0, contas: 0, qtd: 0, cats: {}, bancos: {}, entradas: [] };
+  itens.forEach((x) => {
+    if (x.renda) r.receitas += x.valor;
+    if (x.entrada) { r.entradas.push(x); return; }
+    const v = -x.valor;
+    r.qtd++; r.gasto += v;
+    if (x.quem === 'Eu') r.gastoEu += v;
+    const c = r.cats[x.cat || 'Sem categoria'] || (r.cats[x.cat || 'Sem categoria'] = { total: 0, itens: [] });
+    c.total += v; c.itens.push(x);
+    if (x.cartao) {
+      r.bancos[x.banco] = (r.bancos[x.banco] || 0) + v;
+      if (!(d.faturas[x.banco] && d.faturas[x.banco].paga)) r.falta += v;
+    } else { r.contas += v; if (x.pendente) r.falta += v; }
+  });
+  // igual à aba CARTÕES E FIXOS: o saldo desconta só o que é seu
+  r.saldo = r.receitas - (q === 'Todos' ? r.gastoEu : r.gasto);
+  r.anterior = q === 'Todos' ? d.anterior.Eu + d.anterior.Pai + d.anterior.Mocinha : d.anterior[q];
+  return r;
+}
+function linha(nome, valor, nota, classe, classeNota) {
+  return el('div', null, el('dt', null, nome, nota ? el('small', { textContent: nota, className: classeNota || '' }) : null), el('dd', { textContent: valor, className: classe || '' }));
+}
+function desenhar() {
+  $('r-mes').textContent = mesAtual ? nomeMes(mesAtual) : 'Meus Gastos';
+  porSeg('r-quem', quem);
+  const corpo = $('r-corpo');
+  corpo.replaceChildren();
+  if (!dados) return;
+  const r = contas(dados, quem);
+  if (!r.qtd && !r.entradas.length) { corpo.append(el('p', { className: 'vazio', textContent: 'Nenhum lançamento com vencimento neste mês.' })); return; }
+
+  const dif = r.gasto - r.anterior;
+  const mesAntes = MESES[Number(somaMes(mesAtual, -1).slice(5)) - 1].toLowerCase();
+  corpo.append(el('div', { className: 'total' }, el('span', { textContent: 'Total gasto' }), el('strong', { textContent: real(r.gasto) }),
+    el('span', { textContent: !r.anterior ? r.qtd + (r.qtd === 1 ? ' lançamento' : ' lançamentos') : Math.abs(dif) < 0.005 ? 'Igual a ' + mesAntes : real(Math.abs(dif)) + (dif > 0 ? ' a mais que em ' : ' a menos que em ') + mesAntes })));
+
+  const l = el('dl', { className: 'linhas' }, linha('Falta pagar', real(r.falta), '', r.falta > 0.004 ? 'alerta' : 'bom'));
+  if (r.receitas) l.append(linha('Receitas', real(r.receitas)), linha('Saldo', real(r.saldo), quem === 'Todos' ? 'Receitas menos os seus gastos' : '', r.saldo < 0 ? 'ruim' : 'bom'));
+  corpo.append(l);
+
+  const cats = Object.entries(r.cats).sort((a, b) => b[1].total - a[1].total);
+  if (cats.length) {
+    const maior = Math.max(cats[0][1].total, 0.01);
+    corpo.append(el('h2', { textContent: 'Por categoria' }));
+    cats.forEach(([nome, c]) => {
+      const barra = el('i'); barra.style.setProperty('--p', Math.max(0, c.total / maior * 100) + '%');
+      const det = el('details', { className: 'cat' }, el('summary', null, el('b', { textContent: nome }), el('span', { textContent: real(c.total) }), barra));
+      det.addEventListener('toggle', () => { // monta a lista só quando abre
+        if (det.open && det.children.length === 1) {
+          det.append(el('dl', { className: 'linhas' }, c.itens.slice().sort((a, b) => b.data.localeCompare(a.data)).map((x) =>
+            linha(x.desc || x.sub, x.valor > 0 ? '+ ' + real(x.valor) : real(-x.valor),
+              [br(x.data), x.banco, quem === 'Todos' && x.quem !== 'Eu' ? x.quem : ''].filter(Boolean).join(', '), x.valor > 0 ? 'bom' : ''))));
+        }
+      });
+      corpo.append(det);
+    });
+  }
+
+  const nomes = Object.keys(r.bancos);
+  if (quem === 'Todos') Object.keys(dados.faturas).forEach((b) => { if (dados.faturas[b].real && !nomes.includes(b)) nomes.push(b); });
+  if (nomes.length || r.contas) {
+    corpo.append(el('h2', { textContent: 'Por cartão e conta' }));
+    const lb = el('dl', { className: 'linhas' });
+    nomes.sort((a, b) => (r.bancos[b] || 0) - (r.bancos[a] || 0)).forEach((b) => {
+      const f = dados.faturas[b], prev = r.bancos[b] || 0;
+      const notas = [];
+      let atencao = false;
+      if (f && f.paga) notas.push('Fatura paga');
+      if (quem === 'Todos' && f && f.real !== null && (f.real || !prev)) {
+        const d = Math.round((f.real - prev) * 100) / 100;
+        if (d) { atencao = true; notas.push((d > 0 ? 'Falta lançar ' : 'Lançado a mais ') + real(Math.abs(d))); }
+      }
+      lb.append(linha(b || 'Sem banco', real(prev), notas.join('. '), '', atencao ? 'alerta' : ''));
+    });
+    if (r.contas) lb.append(linha('Contas e Pix', real(r.contas)));
+    corpo.append(lb);
+  }
+  if (r.entradas.length) {
+    corpo.append(el('h2', { textContent: 'Entradas' }), el('dl', { className: 'linhas' }, r.entradas.map((x) => linha(x.desc || x.sub, real(x.valor), [br(x.venc), x.banco].filter(Boolean).join(', '), 'bom'))));
+  }
+}
+PESSOAS.forEach((p) => $('r-quem').append(el('button', { type: 'button', textContent: p })));
+$('r-quem').querySelectorAll('button').forEach((b, i) => { b.dataset.v = PESSOAS[i]; });
+ligarSeg('r-quem', (v) => { quem = v; desenhar(); });
+function mudarMes(k) { if (mesAtual) { mesAtual = somaMes(mesAtual, k); carregar(); } }
+$('r-ant').onclick = () => mudarMes(-1);
+$('r-prox').onclick = () => mudarMes(1);
+$('r-atualizar').onclick = carregar;
+
+/* ---------- Lançar: formulário ---------- */
+function opcoes(sel, itens, atual, vazio) {
+  sel.replaceChildren();
+  if (vazio) sel.append(new Option(vazio, ''));
+  itens.forEach((i) => sel.append(new Option(i, i)));
+  sel.value = itens.includes(atual) ? atual : '';
+  if (!vazio && !sel.value && itens.length) sel.value = itens[0];
+}
+function montarListas() {
+  if (!listas) return;
+  const entrada = seg('f-tipo') === 'entrada';
+  const cats = listas.ordem.filter((c) => entrada || !/^Renda/i.test(c));
+  if (entrada) cats.sort((a, b) => /^Renda/i.test(b) - /^Renda/i.test(a));
+  opcoes($('f-cat'), cats, $('f-cat').value, 'Escolha');
+  montarSub();
+  opcoes($('f-inst'), listas.insts.map((i) => i.nome), $('f-inst').value || (exemplo ? '' : guarda.ler('inst')), 'Escolha');
+  previa();
+}
+function montarSub(atual) {
+  const entrada = seg('f-tipo') === 'entrada';
+  const subs = ((listas && listas.cats[$('f-cat').value]) || []).filter((s) => entrada || s !== 'Resgate');
+  opcoes($('f-sub'), subs, atual || $('f-sub').value, subs.length === 1 ? '' : 'Escolha');
+}
+const centavos = () => Number($('f-valor').value.replace(/\D/g, '')) || 0;
+function porValor(c) { $('f-valor').value = c ? new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2 }).format(c / 100) : ''; }
+const parcelas = () => Math.floor(Number($('f-parc').value)) || 1;
+
+function vencimento() {
+  if ($('f-venc').value) return $('f-venc').value;
+  const data = $('f-data').value;
+  if (!data) return '';
+  if (seg('f-forma') === 'Conta') return data;
+  const b = listas && listas.insts.find((i) => i.nome === $('f-inst').value);
+  return b ? diaNoMes(somaMes(data.slice(0, 7), 1), b.dia) : '';
+}
+function previa() {
+  const n = parcelas();
+  $('f-cada-c').hidden = n < 2;
+  const c = centavos(), v = vencimento();
+  if (!c) { $('f-previa').textContent = ''; return; }
+  const cada = n > 1 && seg('f-cada') === 'total' ? c / n : c;
+  $('f-previa').textContent = (n > 1 ? n + ' parcelas de ' + real(cada / 100) + (v ? ', a primeira vence em ' : '') : v ? 'Vence em ' : '') + (v ? br(v) + '/' + v.slice(0, 4) : '') + (n > 1 || v ? '.' : '');
+}
+$('f-valor').addEventListener('input', () => { porValor(Math.min(centavos(), 999999999)); });
+$('f-cat').onchange = () => montarSub();
+$('l-form').addEventListener('input', () => { mostrarErro('f-erro'); previa(); });
+ligarSeg('f-tipo', montarListas);
+ligarSeg('f-forma', (v) => { porSeg('f-status', v === 'Conta' ? 'Pago' : 'Pendente'); previa(); });
+ligarSeg('f-cada', previa);
+ligarSeg('f-resp'); ligarSeg('f-status');
+
+function limparForm() {
+  ['f-valor', 'f-desc', 'f-forn', 'f-venc'].forEach((i) => { $(i).value = ''; });
+  $('f-parc').value = 1; $('f-data').value = hojeISO(); $('f-cat').value = ''; $('f-mais').open = false;
+  porSeg('f-tipo', 'gasto'); porSeg('f-forma', 'Cartão'); porSeg('f-cada', 'total'); porSeg('f-resp', 'Eu'); porSeg('f-status', 'Pendente');
+  mostrarErro('f-erro'); montarListas();
+}
+function preencher(it) {
+  limparForm();
+  porSeg('f-tipo', it.entrada ? 'entrada' : 'gasto'); montarListas();
+  $('f-cat').value = it.categoria; montarSub(it.subcategoria);
+  // parcelado: mostra o total, para não perder centavos na divisão
+  porValor(Math.round(it.valor * it.parcelas * 100)); $('f-parc').value = it.parcelas;
+  $('f-desc').value = it.descricao; $('f-forn').value = it.fornecedor; $('f-inst').value = it.instituicao;
+  $('f-data').value = it.data; $('f-venc').value = it.vencimento;
+  porSeg('f-forma', it.forma); porSeg('f-resp', it.responsavel); porSeg('f-status', it.status);
+  $('f-mais').open = !!(it.fornecedor || it.vencimento);
+  previa();
+}
+function lerForm() {
+  const c = centavos(), n = parcelas();
+  if (!c) throw new Error('Digite o valor.');
+  if (!$('f-desc').value.trim()) throw new Error('Digite a descrição.');
+  if (!$('f-cat').value || !$('f-sub').value) throw new Error('Escolha a categoria e a subcategoria.');
+  if (!$('f-inst').value) throw new Error('Escolha o banco.');
+  if (!$('f-data').value) throw new Error('Escolha a data da compra.');
+  if (n < 1 || n > 60) throw new Error('As parcelas vão de 1 a 60.');
+  return {
+    data: $('f-data').value, descricao: $('f-desc').value.trim(), fornecedor: $('f-forn').value.trim(),
+    valor: (n > 1 && seg('f-cada') === 'total' ? c / n : c) / 100, entrada: seg('f-tipo') === 'entrada', parcelas: n,
+    categoria: $('f-cat').value, subcategoria: $('f-sub').value, forma: seg('f-forma'), instituicao: $('f-inst').value,
+    responsavel: seg('f-resp'), status: seg('f-status'), vencimento: $('f-venc').value
+  };
+}
+
+/* ---------- Lançar: gravar ---------- */
+let pedido = { corpo: '', id: '' };
+// Enquanto o conteúdo não muda, a nova tentativa usa o mesmo número: o script não grava duas vezes.
+function idDo(itens) {
+  const corpo = JSON.stringify(itens);
+  if (pedido.corpo !== corpo) pedido = { corpo, id: Date.now().toString(36) + '-' + Array.from(crypto.getRandomValues(new Uint32Array(3)), (x) => x.toString(36)).join('') };
+  return pedido.id;
+}
+async function gravar(itens, botao, erroId) {
+  const rotulo = botao.textContent;
+  mostrarErro(erroId);
+  botao.disabled = true; botao.textContent = 'Gravando…';
+  try {
+    const id = idDo(itens);
+    let r;
+    try { r = await pedir({ acao: 'gravar', itens, id }); } catch (err) {
+      if (!err.duplicado) throw err;
+      const quais = err.duplicado.map((i) => itens[i].descricao + ', ' + real(itens[i].valor)).join('\n');
+      if (!confirm('Já existe um lançamento com a mesma data, valor e banco:\n' + quais + '\n\nGravar mesmo assim?')) return false;
+      r = await pedir({ acao: 'gravar', itens, id, confirmado: true });
+    }
+    pedido = { corpo: '', id: '' };
+    if (!exemplo) { guarda.limpar('dados.'); guarda.por('inst', itens[itens.length - 1].instituicao); }
+    avisar(exemplo ? 'Exemplo: nada foi gravado.' : r.qtd > 1 ? r.qtd + ' linhas gravadas na planilha.' : 'Gravado na planilha.', exemplo ? null : desfazer);
+    mesAtual = r.mes; quem = 'Todos'; carregar();
+    return true;
+  } catch (err) {
+    mostrarErro(erroId, err.semResposta ? err.message + ' Toque em gravar de novo: se já tiver sido gravado, não duplica.' : err.message);
+    return false;
+  } finally { botao.disabled = false; botao.textContent = rotulo; }
+}
+async function desfazer() {
+  avisar('Desfazendo…');
+  try {
+    const r = await pedir({ acao: 'desfazer' });
+    guarda.limpar('dados.');
+    avisar(r.qtd > 1 ? r.qtd + ' linhas apagadas.' : 'Lançamento apagado.'); carregar();
+  } catch (err) { avisar(err.message); }
+}
+$('l-form').onsubmit = async (e) => {
+  e.preventDefault();
+  let it;
+  try { it = lerForm(); } catch (err) { return mostrarErro('f-erro', err.message); }
+  if (await gravar([it], $('f-ir'), 'f-erro')) {
+    limparForm();
+    if (fila.length) { porModo('texto'); listarFila(); } else abrir('resumo');
+  }
+};
+
+/* ---------- Lançar: escrever ou colar ---------- */
+let fila = [];
+function porModo(m) { porSeg('l-modo', m); $('l-texto').hidden = m !== 'texto'; $('l-form').hidden = m !== 'form'; }
+ligarSeg('l-modo', porModo);
+$('x-ir').onclick = async () => {
+  const b = $('x-ir');
+  if (!$('x-texto').value.trim()) return mostrarErro('x-erro', 'Escreva o gasto ou cole a mensagem do banco.');
+  mostrarErro('x-erro'); b.disabled = true; b.textContent = 'Lendo…';
+  try {
+    const r = await pedir({ acao: 'interpretar', texto: $('x-texto').value });
+    $('x-texto').value = '';
+    if (r.itens.length === 1 && !fila.length) { preencher(r.itens[0]); porModo('form'); window.scrollTo(0, 0); } else { fila = fila.concat(r.itens).slice(0, 10); listarFila(); }
+  } catch (err) { mostrarErro('x-erro', err.message); }
+  b.disabled = false; b.textContent = 'Interpretar';
+};
+function listarFila() {
+  const l = $('x-lista');
+  l.replaceChildren();
+  if (!fila.length) return;
+  l.append(el('h2', { textContent: 'Confira antes de gravar' }), el('p', { className: 'apoio', textContent: 'Toque em um item para corrigir.' }));
+  fila.forEach((it, i) => {
+    const abrirItem = el('button', { type: 'button', className: 'abrir', onclick: () => { fila.splice(i, 1); preencher(it); porModo('form'); listarFila(); window.scrollTo(0, 0); } },
+      it.descricao, el('small', { textContent: [br(it.data), it.instituicao, it.categoria + ' › ' + it.subcategoria, it.responsavel !== 'Eu' ? it.responsavel : ''].filter(Boolean).join(', ') }));
+    const tirar = el('button', { type: 'button', className: 'tirar', textContent: '×', onclick: () => { fila.splice(i, 1); listarFila(); } });
+    tirar.setAttribute('aria-label', 'Tirar ' + it.descricao);
+    l.append(el('div', { className: 'item' }, abrirItem, el('em', { textContent: (it.parcelas > 1 ? it.parcelas + 'x ' : '') + (it.entrada ? '+ ' : '') + real(it.valor) }), tirar));
+  });
+  const b = el('button', { type: 'button', className: 'bt principal', textContent: fila.length > 1 ? 'Gravar os ' + fila.length : 'Gravar' });
+  b.onclick = async () => { if (await gravar(fila, b, 'x-erro')) { fila = []; listarFila(); porModo('form'); abrir('resumo'); } };
+  l.append(b);
+}
+
+/* ---------- Dados de exemplo (inventados) ---------- */
+function apiExemplo(p) {
+  const mes = p.mes || hojeISO().slice(0, 7);
+  const L = { ordem: ['Alimentação', 'Transporte', 'Moradia', 'Saúde', 'Lazer', 'Renda Principal'],
+    cats: { 'Alimentação': ['Mercado', 'Restaurante', 'Outros'], Transporte: ['Combustível', 'Aplicativo', 'Outros'], Moradia: ['Energia', 'Internet', 'Outros'], 'Saúde': ['Farmácia', 'Outros'], Lazer: ['Streaming', 'Outros'], 'Renda Principal': ['Renda Principal'] },
+    insts: [{ nome: 'Banco A', dia: 9 }, { nome: 'Banco B', dia: 15 }] };
+  if (p.acao === 'gravar') return Promise.resolve({ ok: true, qtd: 1, mes });
+  if (p.acao === 'interpretar') return Promise.reject(new Error('No exemplo a leitura de mensagens fica desligada.'));
+  const x = (d, desc, valor, cat, sub, banco, q, o) => Object.assign({ data: somaMes(mes, -1) + '-' + d, venc: mes + '-09', desc, forn: '', valor, cat, sub, cartao: true, renda: false, entrada: false, banco, quem: q || 'Eu', pendente: true }, o);
+  return Promise.resolve({ ok: true, mes, listas: L, anterior: { Eu: 1410, Pai: 180, Mocinha: 95 },
+    faturas: { 'Banco A': { real: 812.4, paga: false }, 'Banco B': { real: 310, paga: true } },
+    itens: [
+      x('05', 'Mercado', -412.3, 'Alimentação', 'Mercado', 'Banco A'), x('12', 'Almoço', -58.9, 'Alimentação', 'Restaurante', 'Banco A'),
+      x('08', 'Gasolina', -190, 'Transporte', 'Combustível', 'Banco B'), x('17', 'Corrida', -24.7, 'Transporte', 'Aplicativo', 'Banco B', 'Mocinha'),
+      x('20', 'Farmácia', -96.4, 'Saúde', 'Farmácia', 'Banco A', 'Pai'), x('02', 'Streaming', -39.9, 'Lazer', 'Streaming', 'Banco A', 'Mocinha'),
+      x('10', 'Energia', -228.15, 'Moradia', 'Energia', 'Banco A', 'Eu', { cartao: false }), x('10', 'Internet', -99.9, 'Moradia', 'Internet', 'Banco A', 'Eu', { cartao: false, pendente: false }),
+      x('05', 'Salário', 3200, 'Renda Principal', 'Renda Principal', 'Banco A', 'Eu', { cartao: false, renda: true, entrada: true, pendente: false })
+    ] });
+}
+
+/* ---------- Início ---------- */
+limparForm();
+if (cfg && URL_OK.test(cfg.url || '')) { abrir('resumo'); carregar(); } else abrir('conectar');
+document.addEventListener('visibilitychange', () => { if (!document.hidden && cfg && !exemplo && !$('t-resumo').hidden) carregar(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
