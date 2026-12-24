@@ -799,10 +799,6 @@ function pontos() {
   $('k-pontos').setAttribute('aria-label', n ? n + ' de 4 números digitados' : 'Nenhum número digitado');
 }
 const erroTrava = (t) => { $('k-erro').textContent = t || ''; };
-// Guarda a hora do último uso: se o iPhone fechar o app sozinho em segundo plano, ele reabre sem pedir o código dentro do prazo
-function anotarUso() { if (guarda.ler('uso') !== trava.toque) guarda.por('uso', trava.toque); }
-function usoRecente() { const t = Date.now() - (guarda.ler('uso') || 0); return t >= 0 && t < folga(); }
-function bloquear() { guarda.limpar('uso'); trancar(); }
 function trancar() { erroTrava(''); modoTrava('abrir'); esperar(); }
 function criarCodigo() { erroTrava(''); if (!guarda.ler('codigo')) modoTrava('criar'); }
 function destrancar() { trava.toque = Date.now(); trava.modo = ''; trava.digitos = ''; erroTrava(''); $('trava').close(); }
@@ -856,7 +852,7 @@ $('k-esqueci').onclick = () => {
   if (!confirm('Para criar outro código, o app vai apagar deste aparelho o endereço, a senha e os dados guardados. A planilha não muda.\n\nDepois é só conectar de novo com o endereço /exec e a APP_SENHA. Continuar?')) return;
   guarda.limpar(''); location.reload();
 };
-$('r-trancar').onclick = bloquear;
+$('r-trancar').onclick = trancar;
 $('r-codigo').onclick = () => { erroTrava(''); modoTrava('atual'); esperar(); };
 
 // Face ID ou Touch ID: o próprio aparelho confere; o código continua valendo
@@ -898,14 +894,14 @@ $('r-tempo').onchange = () => { guarda.por('tempo', Number($('r-tempo').value));
 ['pointerdown', 'keydown', 'scroll', 'input'].forEach((t) => document.addEventListener(t, () => { trava.toque = Date.now(); }, { capture: true, passive: true }));
 setInterval(() => {
   if (!cfg || exemplo || trava.modo || trava.rosto || document.hidden || !guarda.ler('codigo')) return;
-  if (Date.now() - trava.toque > folga()) bloquear(); else anotarUso();
+  if (Date.now() - trava.toque > folga()) trancar();
 }, 5000);
 
 // Ao sair do app, cobre a tela na hora; ao voltar, decide se pede o código
 document.addEventListener('visibilitychange', () => {
   if (!cfg || exemplo || trava.rosto || !guarda.ler('codigo')) return;
-  if (document.hidden) { if (!trava.modo) { trava.saiu = trava.toque; anotarUso(); trancar(); } } else if (trava.saiu) {
-    if (Date.now() - trava.saiu < folga() && trava.modo === 'abrir') destrancar(); else { guarda.limpar('uso'); abrirComRosto(); }
+  if (document.hidden) { if (!trava.modo) { trava.saiu = trava.toque; trancar(); } } else if (trava.saiu) {
+    if (Date.now() - trava.saiu < folga() && trava.modo === 'abrir') destrancar(); else abrirComRosto();
     trava.saiu = 0;
   }
 });
@@ -913,7 +909,9 @@ document.addEventListener('visibilitychange', () => {
 /* ---------- Início ---------- */
 limparForm();
 if (cfg && URL_OK.test(cfg.url || '')) {
-  if (!guarda.ler('codigo')) criarCodigo(); else if (usoRecente()) trava.toque = guarda.ler('uso'); else bloquear();
+  // abriu do zero (foi fechado): pede sempre; o tempo sem uso vale só para o app minimizado ou parado na tela
+  guarda.limpar('uso');
+  if (guarda.ler('codigo')) trancar(); else criarCodigo();
   abrir('resumo'); carregar(); mostrarRosto();
   abrirComRosto();
 } else abrir('conectar');
