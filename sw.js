@@ -1,7 +1,7 @@
 /* HAlexandre · Meus Gastos: guarda só a tela do app no aparelho.
    Com internet, usa sempre a versão mais nova; sem internet, a guardada.
    Os pedidos à planilha (script.google.com) não passam por aqui. */
-const CACHE = 'meus-gastos-v8';
+const CACHE = 'meus-gastos-v9';
 const ARQUIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'manifest.webmanifest', 'logo-marca.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

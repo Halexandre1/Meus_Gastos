@@ -119,7 +119,7 @@ $('f-conectar').onsubmit = async (e) => {
   } catch (err) { mostrarErro('c-erro', err.message); }
   $('c-ir').disabled = false; $('c-ir').textContent = 'Conectar';
 };
-$('c-exemplo').onclick = () => { exemplo = true; mesAtual = ''; $('r-exemplo').hidden = false; ['r-sair', 'r-trancar', 'r-codigo', 'r-rosto'].forEach((i) => { $(i).hidden = true; }); abrir('resumo'); carregar(); };
+$('c-exemplo').onclick = () => { exemplo = true; mesAtual = ''; $('r-exemplo').hidden = false; ['r-tempo-c', 'r-sair', 'r-trancar', 'r-codigo', 'r-rosto'].forEach((i) => { $(i).hidden = true; }); abrir('resumo'); carregar(); };
 $('r-sair-exemplo').onclick = () => location.reload();
 $('r-sair').onclick = () => {
   if (!confirm('Apagar deste aparelho o endereço, a senha e os dados guardados? A planilha não muda.')) return;
@@ -762,8 +762,10 @@ function apiExemplo(p) {
 
 /* ---------- Tela bloqueada: código de 4 números ou Face ID ---------- */
 // Protege de quem pega o aparelho na mão. O código fica só aqui, embaralhado, e não vai para a planilha.
-const FOLGA = 60000; // voltou em menos de 1 minuto (do WhatsApp, por exemplo): não pede o código
-const trava = { modo: '', digitos: '', primeiro: '', saiu: 0, ocupado: false, rosto: false };
+// Tempo sem usar, com o app aberto ou fora dele, até pedir o código de novo
+const TEMPOS = [1, 5, 15, 60];
+const folga = () => { const t = guarda.ler('tempo'); return (TEMPOS.includes(t) ? t : 5) * 60000; };
+const trava = { modo: '', digitos: '', primeiro: '', saiu: 0, toque: Date.now(), ocupado: false, rosto: false };
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const deB64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 
@@ -789,7 +791,7 @@ function pontos() {
 const erroTrava = (t) => { $('k-erro').textContent = t || ''; };
 function trancar() { erroTrava(''); modoTrava('abrir'); esperar(); }
 function criarCodigo() { erroTrava(''); if (!guarda.ler('codigo')) modoTrava('criar'); }
-function destrancar() { trava.modo = ''; trava.digitos = ''; erroTrava(''); $('trava').close(); }
+function destrancar() { trava.toque = Date.now(); trava.modo = ''; trava.digitos = ''; erroTrava(''); $('trava').close(); }
 // a tecla Esc não pode fechar a tela bloqueada
 $('trava').addEventListener('cancel', (e) => e.preventDefault());
 $('trava').addEventListener('close', () => { if (trava.modo) $('trava').showModal(); });
@@ -876,11 +878,19 @@ async function abrirComRosto() {
 }
 $('k-rosto').onclick = abrirComRosto;
 
+$('r-tempo').value = String(folga() / 60000);
+$('r-tempo').onchange = () => { guarda.por('tempo', Number($('r-tempo').value)); avisar('O app pede o código depois de ' + $('r-tempo').selectedOptions[0].textContent + ' sem uso.'); };
+// App aberto e parado na tela: conta desde o último toque
+['pointerdown', 'keydown', 'scroll', 'input'].forEach((t) => document.addEventListener(t, () => { trava.toque = Date.now(); }, { capture: true, passive: true }));
+setInterval(() => {
+  if (cfg && !exemplo && !trava.modo && !trava.rosto && !document.hidden && guarda.ler('codigo') && Date.now() - trava.toque > folga()) trancar();
+}, 5000);
+
 // Ao sair do app, cobre a tela na hora; ao voltar, decide se pede o código
 document.addEventListener('visibilitychange', () => {
   if (!cfg || exemplo || trava.rosto || !guarda.ler('codigo')) return;
-  if (document.hidden) { if (!trava.modo) { trava.saiu = Date.now(); trancar(); } } else if (trava.saiu) {
-    if (Date.now() - trava.saiu < FOLGA && trava.modo === 'abrir') destrancar(); else abrirComRosto();
+  if (document.hidden) { if (!trava.modo) { trava.saiu = trava.toque; trancar(); } } else if (trava.saiu) {
+    if (Date.now() - trava.saiu < folga() && trava.modo === 'abrir') destrancar(); else abrirComRosto();
     trava.saiu = 0;
   }
 });

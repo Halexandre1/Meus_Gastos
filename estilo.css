@@ -140,3 +140,5 @@ input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none}
 #k-teclas button:disabled{opacity:.4}
 @media (max-height:700px){#trava .marca{width:72px;height:72px}#k-pontos{margin-top:14px}#k-teclas{grid-template-columns:repeat(3,62px);gap:8px 22px;margin-top:4px}#k-teclas button{height:62px}}
 #trava:focus{outline:none}
+.tempo{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;font-size:15px}
+.tempo select{width:auto;min-height:44px;font-size:16px;color:var(--texto)}
