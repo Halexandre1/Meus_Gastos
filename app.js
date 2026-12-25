@@ -1,6 +1,6 @@
 /* HAlexandre · Meus Gastos
    Este arquivo é público: aqui não há senha, chave nem gasto nenhum.
-   O endereço e a senha são digitados no aparelho e ficam só nele. */
+   O endereço, a senha e os gastos ficam só no aparelho, criptografados: sem o seu código ou o Face ID, ninguém lê. */
 'use strict';
 const $ = (id) => document.getElementById(id);
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -8,13 +8,39 @@ const PESSOAS = ['Todos', 'Eu', 'Pai', 'Mocinha'];
 const URL_OK = /^https:\/\/script\.google\.com\/(a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/;
 
 /* ---------- Guardado no aparelho ---------- */
-const guarda = {
+// O que é particular vive na memória, com o app aberto, e no aparelho só dentro do cofre (criptografado).
+const PARTICULAR = /^(cfg|listas|volta|ultimo|inst|mes$|dados\.)/;
+let segredos = {};
+const disco = {
   ler(k) { try { return JSON.parse(localStorage.getItem('mg.' + k)); } catch (e) { return null; } },
-  por(k, v) { try { localStorage.setItem('mg.' + k, JSON.stringify(v)); } catch (e) { /* sem espaço: segue sem guardar */ } },
+  por(k, v) { try { localStorage.setItem('mg.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  chaves() { try { return Object.keys(localStorage).filter((k) => k.startsWith('mg.')).map((k) => k.slice(3)); } catch (e) { return []; } },
+  tirar(k) { try { localStorage.removeItem('mg.' + k); } catch (e) { /* nada */ } }
+};
+const guarda = {
+  ler(k) { return PARTICULAR.test(k) ? (segredos[k] === undefined ? null : segredos[k]) : disco.ler(k); },
+  por(k, v) { if (PARTICULAR.test(k)) { segredos[k] = v; salvarCofre(); } else disco.por(k, v); },
   limpar(prefixo) {
-    try { Object.keys(localStorage).filter((k) => k.startsWith('mg.' + prefixo)).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* nada */ }
+    const antes = Object.keys(segredos).filter((k) => k.startsWith(prefixo));
+    antes.forEach((k) => { delete segredos[k]; });
+    if (!prefixo) dek = null; // apagar tudo: nada mais pode ser gravado
+    else if (antes.length) salvarCofre();
+    disco.chaves().filter((k) => k.startsWith(prefixo)).forEach(disco.tirar);
   }
 };
+let dek = null; // chave do cofre: só na memória, enquanto o app está destravado
+let filaCofre = Promise.resolve();
+function salvarCofre() {
+  filaCofre = filaCofre.then(async () => {
+    const chave = dek;
+    if (!chave) return;
+    const feito = await cifrar(await chaveAES(chave), new TextEncoder().encode(JSON.stringify(segredos)));
+    if (dek === chave && !disco.por('cofre', feito)) { // sem espaço: guarda só o essencial
+      Object.keys(segredos).filter((k) => k.startsWith('dados.')).forEach((k) => { delete segredos[k]; });
+      disco.por('cofre', await cifrar(await chaveAES(chave), new TextEncoder().encode(JSON.stringify(segredos))));
+    }
+  }).catch(() => {});
+}
 
 let cfg = guarda.ler('cfg');
 let exemplo = false;
@@ -148,6 +174,7 @@ async function carregar(calado) {
   }
 }
 function receber(r) {
+  if (!exemplo && !cfg) return; // o app foi bloqueado enquanto a resposta vinha
   dados = r; mesAtual = r.mes; listas = r.listas;
   if (!exemplo) {
     const d = new Date();
@@ -770,25 +797,61 @@ function apiExemplo(p) {
     ] });
 }
 
-/* ---------- Tela bloqueada: código de 4 números ou Face ID ---------- */
-// Protege de quem pega o aparelho na mão. O código fica só aqui, embaralhado, e não vai para a planilha.
+/* ---------- Tela bloqueada: código de 6 números ou Face ID ---------- */
+// O código e o Face ID abrem o cofre de verdade: sem um deles, o que está guardado no aparelho não pode ser lido.
 // Tempo sem usar, com o app aberto ou fora dele, até pedir o código de novo
 const TEMPOS = [1, 5, 15, 60];
 const folga = () => { const t = guarda.ler('tempo'); return (TEMPOS.includes(t) ? t : 60) * 60000; };
 const trava = { modo: '', digitos: '', primeiro: '', saiu: 0, toque: Date.now(), ocupado: false, rosto: false };
-const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const b64 = (buf) => { let t = ''; new Uint8Array(buf).forEach((c) => { t += String.fromCharCode(c); }); return btoa(t); };
 const deB64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+const sorteio = (n) => crypto.getRandomValues(new Uint8Array(n));
 
-async function embaralhar(codigo, sal) {
-  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(codigo), 'PBKDF2', false, ['deriveBits']);
-  return b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: 150000 }, k, 256));
+const chaveAES = (bytes) => crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
+async function cifrar(chave, bytes) {
+  const iv = sorteio(12);
+  return { iv: b64(iv), dados: b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, chave, bytes)) };
 }
-const TITULOS = { abrir: 'Digite seu código', criar: 'Crie um código de 4 números', repetir: 'Digite o mesmo código outra vez', atual: 'Digite o código atual' };
+const decifrar = async (chave, c) => new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(c.iv) }, chave, deB64(c.dados)));
+async function chaveDoCodigo(codigo, sal) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(codigo), 'PBKDF2', false, ['deriveBits']);
+  return chaveAES(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: 600000 }, k, 256));
+}
+const temCofre = () => !!(disco.ler('cofre') && disco.ler('porta'));
+const ANTIGO = disco.ler('cfg') && !temCofre(); // versão anterior: dados sem criptografia, para trazer ao cofre
+/** Devolve a chave do cofre se o código estiver certo; senão, null. */
+async function abrirPorta(codigo) {
+  const p = disco.ler('porta');
+  try { return await decifrar(await chaveDoCodigo(codigo, deB64(p.sal)), p); } catch (e) { return null; }
+}
+async function usarChave(chave) {
+  segredos = JSON.parse(new TextDecoder().decode(await decifrar(await chaveAES(chave), disco.ler('cofre'))));
+  dek = chave;
+}
+async function codigoAntigoOk(codigo) {
+  const c = disco.ler('codigo');
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(codigo), 'PBKDF2', false, ['deriveBits']);
+  return b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: deB64(c.sal), iterations: 150000 }, k, 256)) === c.marca;
+}
+async function criarPorta(codigo) {
+  if (!dek) dek = sorteio(32);
+  const sal = sorteio(16);
+  const porta = Object.assign({ sal: b64(sal) }, await cifrar(await chaveDoCodigo(codigo, sal), dek));
+  salvarCofre(); await filaCofre;
+  if (!disco.ler('cofre') || !disco.por('porta', porta)) return false;
+  // só depois de o cofre estar pronto, apaga o que a versão anterior deixou sem criptografia
+  disco.chaves().filter((k) => PARTICULAR.test(k) || k === 'codigo').forEach(disco.tirar);
+  return true;
+}
+
+const TITULOS = { abrir: 'Digite seu código', criar: 'Crie um código de 6 números', repetir: 'Digite o mesmo código outra vez', atual: 'Digite o código atual', antigo: 'Digite seu código de 4 números' };
+const digitosDo = (modo) => (modo === 'antigo' ? 4 : 6);
 function modoTrava(modo) {
   trava.modo = modo; trava.digitos = '';
   $('k-titulo').textContent = TITULOS[modo];
-  $('k-esqueci').hidden = modo !== 'abrir';
-  $('k-cancelar').hidden = !(modo === 'atual' || ((modo === 'criar' || modo === 'repetir') && guarda.ler('codigo')));
+  $('k-pontos').replaceChildren(...Array.from({ length: digitosDo(modo) }, () => el('i')));
+  $('k-esqueci').hidden = modo !== 'abrir' && modo !== 'antigo';
+  $('k-cancelar').hidden = !(modo === 'atual' || ((modo === 'criar' || modo === 'repetir') && temCofre()));
   $('k-rosto').style.visibility = modo === 'abrir' && guarda.ler('rosto') ? 'visible' : 'hidden';
   pontos();
   if (!$('trava').open) { $('trava').showModal(); $('trava').focus(); }
@@ -796,12 +859,30 @@ function modoTrava(modo) {
 function pontos() {
   const n = trava.digitos.length;
   $('k-pontos').querySelectorAll('i').forEach((p, i) => p.classList.toggle('cheio', i < n));
-  $('k-pontos').setAttribute('aria-label', n ? n + ' de 4 números digitados' : 'Nenhum número digitado');
+  $('k-pontos').setAttribute('aria-label', n ? n + ' de ' + digitosDo(trava.modo) + ' números digitados' : 'Nenhum número digitado');
 }
 const erroTrava = (t) => { $('k-erro').textContent = t || ''; };
-function trancar() { erroTrava(''); modoTrava('abrir'); esperar(); }
-function criarCodigo() { erroTrava(''); if (!guarda.ler('codigo')) modoTrava('criar'); }
-function destrancar() { trava.toque = Date.now(); trava.modo = ''; trava.digitos = ''; erroTrava(''); $('trava').close(); }
+/** Só cobre a tela (ao sair do app por pouco tempo). */
+function cobrir() { erroTrava(''); modoTrava('abrir'); esperar(); }
+/** Bloqueia de verdade: tira da memória e da tela o endereço, a senha e os gastos. */
+function trancar() {
+  document.querySelectorAll('dialog[open]').forEach((d) => { if (d.id !== 'trava') d.close(); });
+  vez++; cfg = null; dek = null; segredos = {}; dados = null; listas = null;
+  $('r-corpo').replaceChildren(); $('x-lista').replaceChildren(); $('e-texto').value = ''; $('aviso').hidden = true;
+  cobrir();
+}
+function criarCodigo() { erroTrava(''); if (!temCofre()) modoTrava('criar'); }
+function destrancar() { trava.toque = Date.now(); trava.modo = ''; trava.digitos = ''; trava.primeiro = ''; erroTrava(''); $('trava').close(); }
+/** Depois do código ou do Face ID: põe os dados de volta na memória e na tela. */
+function entrar() {
+  const voltando = !!cfg;
+  destrancar(); mostrarRosto();
+  if (voltando) return;
+  cfg = guarda.ler('cfg'); mesAtual = guarda.ler('mes') || ''; listas = guarda.ler('listas');
+  if (!cfg || !URL_OK.test(cfg.url || '')) { abrir('conectar'); return; }
+  if (!$('t-lancar').hidden && listas && !editando) { montarListas(); carregar(); return; } // havia um lançamento sendo digitado
+  abrir('resumo'); carregar();
+}
 // a tecla Esc não pode fechar a tela bloqueada
 $('trava').addEventListener('cancel', (e) => e.preventDefault());
 $('trava').addEventListener('close', () => { if (trava.modo) $('trava').showModal(); });
@@ -810,38 +891,50 @@ let relogioTrava;
 function esperar() {
   clearTimeout(relogioTrava);
   const e = guarda.ler('erros'), falta = e ? Math.ceil((e.ate - Date.now()) / 1000) : 0;
-  const preso = falta > 0 && (trava.modo === 'abrir' || trava.modo === 'atual');
+  const preso = falta > 0 && ['abrir', 'atual', 'antigo'].includes(trava.modo);
   $('k-teclas').querySelectorAll('[data-n]').forEach((b) => { b.disabled = preso; });
   if (preso) { erroTrava('Muitas tentativas. Espere ' + falta + (falta === 1 ? ' segundo.' : ' segundos.')); relogioTrava = setTimeout(esperar, 1000); } else if (/^Muitas/.test($('k-erro').textContent)) erroTrava('');
   return preso;
 }
 async function digitar(n) {
-  if (trava.ocupado || !trava.modo || trava.digitos.length >= 4 || esperar()) return;
+  const total = digitosDo(trava.modo);
+  if (trava.ocupado || !trava.modo || trava.digitos.length >= total || esperar()) return;
   erroTrava('');
   trava.digitos += n; pontos();
-  if (trava.digitos.length < 4) return;
+  if (trava.digitos.length < total) return;
   trava.ocupado = true;
   const codigo = trava.digitos, modo = trava.modo;
   try {
-    if (modo === 'criar') { await new Promise((r) => setTimeout(r, 150)); trava.primeiro = codigo; modoTrava('repetir'); return; }
+    if (modo === 'criar') {
+      if (/^(\d)\1+$/.test(codigo) || '01234567890'.includes(codigo) || '09876543210'.includes(codigo)) { modoTrava('criar'); erroTrava('Código fácil demais. Escolha outro.'); return; }
+      await new Promise((r) => setTimeout(r, 150)); trava.primeiro = codigo; modoTrava('repetir'); return;
+    }
     if (modo === 'repetir') {
       if (codigo !== trava.primeiro) { modoTrava('criar'); erroTrava('Os códigos não são iguais. Comece de novo.'); return; }
-      const sal = crypto.getRandomValues(new Uint8Array(16));
-      guarda.por('codigo', { sal: b64(sal), marca: await embaralhar(codigo, sal) });
-      if (!guarda.ler('codigo')) { modoTrava('criar'); erroTrava('Não consegui guardar o código neste aparelho.'); return; }
-      trava.primeiro = ''; destrancar(); avisar('Código criado.'); mostrarRosto();
+      erroTrava('Protegendo…');
+      if (!await criarPorta(codigo)) { modoTrava('criar'); erroTrava('Não consegui guardar o código neste aparelho.'); return; }
+      entrar(); avisar('Código criado.');
       return;
     }
-    const c = guarda.ler('codigo');
-    if (c && await embaralhar(codigo, deB64(c.sal)) === c.marca) {
-      guarda.limpar('erros');
-      if (modo === 'atual') modoTrava('criar'); else destrancar();
+    erroTrava('Abrindo…');
+    let certo;
+    if (modo === 'antigo') certo = await codigoAntigoOk(codigo);
+    else {
+      const chave = await abrirPorta(codigo);
+      if (chave && !dek) await usarChave(chave);
+      certo = !!chave;
+    }
+    if (certo) {
+      guarda.limpar('erros'); erroTrava('');
+      if (modo === 'antigo') { trazerAntigos(); modoTrava('criar'); erroTrava('Seus dados agora ficam criptografados.'); } else if (modo === 'atual') modoTrava('criar'); else entrar();
       return;
     }
     const n5 = ((guarda.ler('erros') || {}).n || 0) + 1;
     // a partir do 5º erro: 30 s, 1 min, 2 min... até 15 min
     guarda.por('erros', { n: n5, ate: n5 < 5 ? 0 : Date.now() + Math.min(900, 30 * 2 ** (n5 - 5)) * 1000 });
     trava.digitos = ''; pontos(); erroTrava('Código errado.'); esperar();
+  } catch (e) {
+    trava.digitos = ''; pontos(); erroTrava('Não consegui abrir. Tente de novo.');
   } finally { trava.ocupado = false; }
 }
 $('k-teclas').addEventListener('click', (e) => { const b = e.target.closest('[data-n]'); if (b) digitar(b.dataset.n); });
@@ -855,34 +948,54 @@ $('k-esqueci').onclick = () => {
 $('r-trancar').onclick = trancar;
 $('r-codigo').onclick = () => { erroTrava(''); modoTrava('atual'); esperar(); };
 
-// Face ID ou Touch ID: o próprio aparelho confere; o código continua valendo
+// Traz para a memória o que a versão anterior deixou sem criptografia; criarPorta guarda no cofre e apaga o original
+function trazerAntigos() {
+  disco.chaves().filter((k) => PARTICULAR.test(k)).forEach((k) => { segredos[k] = disco.ler(k); });
+  disco.tirar('rosto'); // o Face ID antigo só cobria a tela; o novo abre o cofre
+}
+
+// Face ID ou Touch ID: o aparelho entrega uma chave que só sai com o seu rosto, e ela abre o cofre
 async function mostrarRosto() {
   let tem = false;
   try { tem = !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch (e) { /* sem suporte */ }
-  $('r-rosto').hidden = !tem || exemplo || !guarda.ler('codigo');
+  $('r-rosto').hidden = !tem || exemplo || !temCofre();
   $('r-rosto').textContent = guarda.ler('rosto') ? 'Desativar Face ID' : 'Ativar Face ID';
+}
+async function chaveDoRosto(id, sal) {
+  const r = await navigator.credentials.get({ publicKey: { challenge: sorteio(32),
+    allowCredentials: [{ type: 'public-key', id: deB64(id), transports: ['internal'] }], userVerification: 'required', timeout: 60000,
+    extensions: { prf: { eval: { first: deB64(sal) } } } } });
+  const x = r.getClientExtensionResults().prf;
+  return x && x.results && x.results.first ? chaveAES(await crypto.subtle.digest('SHA-256', x.results.first)) : null;
 }
 $('r-rosto').onclick = async () => {
   if (guarda.ler('rosto')) { guarda.limpar('rosto'); mostrarRosto(); return avisar('Face ID desativado.'); }
   trava.rosto = true;
   try {
+    const sal = b64(sorteio(32));
     const c = await navigator.credentials.create({ publicKey: {
-      challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'Meus Gastos' },
-      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'Meus Gastos', displayName: 'Meus Gastos' },
+      challenge: sorteio(32), rp: { name: 'Meus Gastos' },
+      user: { id: sorteio(16), name: 'Meus Gastos', displayName: 'Meus Gastos' },
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' }, timeout: 60000 } });
-    guarda.por('rosto', b64(c.rawId)); mostrarRosto(); avisar('Face ID ativado.');
-  } catch (e) { avisar('O Face ID não foi ativado. O código continua valendo.'); }
+      authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'preferred', userVerification: 'required' }, timeout: 60000,
+      extensions: { prf: { eval: { first: deB64(sal) } } } } });
+    const x = c.getClientExtensionResults().prf || {};
+    const chave = x.results && x.results.first ? await chaveAES(await crypto.subtle.digest('SHA-256', x.results.first))
+      : x.enabled ? await chaveDoRosto(b64(c.rawId), sal) : null;
+    if (!chave || !dek) throw new Error('sem chave');
+    guarda.por('rosto', Object.assign({ id: b64(c.rawId), sal }, await cifrar(chave, dek)));
+    mostrarRosto(); avisar('Face ID ativado.');
+  } catch (e) { avisar('Este aparelho não ativou o Face ID protegido. O código continua valendo.'); }
   trava.rosto = false;
 };
 async function abrirComRosto() {
-  if (trava.rosto || trava.modo !== 'abrir' || !guarda.ler('rosto')) return;
+  const f = guarda.ler('rosto');
+  if (trava.rosto || trava.modo !== 'abrir' || !f || !f.dados) return;
   trava.rosto = true; erroTrava('');
   try {
-    const r = await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)),
-      allowCredentials: [{ type: 'public-key', id: deB64(guarda.ler('rosto')), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
-    const conferido = new Uint8Array(r.response.authenticatorData)[32] & 4; // o aparelho reconheceu o dono
-    if (conferido && trava.modo === 'abrir') { guarda.limpar('erros'); destrancar(); }
+    const k = await chaveDoRosto(f.id, f.sal);
+    const chave = await decifrar(k, f);
+    if (trava.modo === 'abrir') { if (!dek) await usarChave(chave); guarda.limpar('erros'); entrar(); }
   } catch (e) { if (trava.modo === 'abrir') erroTrava('Use o código para entrar.'); }
   trava.rosto = false;
 }
@@ -893,27 +1006,26 @@ $('r-tempo').onchange = () => { guarda.por('tempo', Number($('r-tempo').value));
 // App aberto e parado na tela: conta desde o último toque
 ['pointerdown', 'keydown', 'scroll', 'input'].forEach((t) => document.addEventListener(t, () => { trava.toque = Date.now(); }, { capture: true, passive: true }));
 setInterval(() => {
-  if (!cfg || exemplo || trava.modo || trava.rosto || document.hidden || !guarda.ler('codigo')) return;
+  if (!cfg || exemplo || trava.modo || trava.rosto || document.hidden || !temCofre()) return;
   if (Date.now() - trava.toque > folga()) trancar();
 }, 5000);
 
 // Ao sair do app, cobre a tela na hora; ao voltar, decide se pede o código
 document.addEventListener('visibilitychange', () => {
-  if (!cfg || exemplo || trava.rosto || !guarda.ler('codigo')) return;
-  if (document.hidden) { if (!trava.modo) { trava.saiu = trava.toque; trancar(); } } else if (trava.saiu) {
-    if (Date.now() - trava.saiu < folga() && trava.modo === 'abrir') destrancar(); else abrirComRosto();
+  if (!cfg || exemplo || trava.rosto || !temCofre()) return;
+  if (document.hidden) { if (!trava.modo) { trava.saiu = trava.toque; cobrir(); } } else if (trava.saiu) {
+    const fora = Date.now() - trava.saiu;
     trava.saiu = 0;
-  }
+    if (trava.modo !== 'abrir') return;
+    if (fora < folga()) { destrancar(); if (!$('t-resumo').hidden) carregar(); } else { trancar(); abrirComRosto(); }
+  } else if (!trava.modo && !$('t-resumo').hidden) carregar();
 });
 
 /* ---------- Início ---------- */
 limparForm();
-if (cfg && URL_OK.test(cfg.url || '')) {
-  // abriu do zero (foi fechado): pede sempre; o tempo sem uso vale só para o app minimizado ou parado na tela
-  guarda.limpar('uso');
-  if (guarda.ler('codigo')) trancar(); else criarCodigo();
-  abrir('resumo'); carregar(); mostrarRosto();
-  abrirComRosto();
+guarda.limpar('uso');
+if (temCofre()) { abrir('conectar'); cobrir(); abrirComRosto(); } else if (ANTIGO) {
+  abrir('conectar'); erroTrava('');
+  if (disco.ler('codigo')) { modoTrava('antigo'); esperar(); } else { trazerAntigos(); modoTrava('criar'); }
 } else abrir('conectar');
-document.addEventListener('visibilitychange', () => { if (!document.hidden && cfg && !exemplo && !$('t-resumo').hidden) carregar(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

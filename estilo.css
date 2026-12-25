@@ -129,7 +129,7 @@ input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none}
 #trava .marca{margin-bottom:8px}
 #trava h1{font-size:26px}
 #trava .apoio{margin-top:6px;text-align:center}
-#k-pontos{display:flex;gap:20px;margin:26px 0 8px}
+#k-pontos{display:flex;gap:16px;min-height:14px;margin:26px 0 8px}
 #k-pontos i{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--apoio)}
 #k-pontos i.cheio{background:var(--verde);border-color:var(--verde)}
 #k-erro{min-height:24px;text-align:center;font-size:15px}
