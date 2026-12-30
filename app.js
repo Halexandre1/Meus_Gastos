@@ -275,7 +275,7 @@ function desenhar() {
       if (quem !== 'Todos' || !b) { lb.append(linha(b || 'Sem banco', ver(prev), notas.join('. '))); return; }
       const classe = atencao ? 'alerta' : notas.length ? '' : 'bom';
       lb.append(el('button', { type: 'button', className: 'lanc', onclick: () => abrirFatura(b, prev) },
-        el('span', null, b, el('small', { textContent: notas.join('. ') || 'Informar a fatura', className: classe })), el('em', { textContent: ver(prev) })));
+        el('span', null, (f && f.paga ? '✅ ' : '') + b, el('small', { textContent: notas.join('. ') || 'Informar a fatura', className: classe })), el('em', { textContent: ver(prev) })));
     });
     if (r.contas) lb.append(quem === 'Todos' ? el('div', { className: 'lanc' }, el('span', null, 'Contas e Pix'), el('em', { textContent: ver(r.contas) })) : linha('Contas e Pix', ver(r.contas)));
     corpo.append(lb);
