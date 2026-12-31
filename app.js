@@ -232,7 +232,7 @@ function desenhar() {
   const l = el('dl', { className: 'linhas' }, linha(devedor ? 'Falta você pagar' : 'Falta pagar', ver(r.falta), '', r.falta > 0.004 ? 'alerta' : 'bom'));
   if (r.receitas) l.append(linha('Receitas', ver(r.receitas)), linha('Saldo', ver(r.saldo), quem === 'Todos' ? 'Receitas menos os seus gastos' : '', r.saldo < 0 ? 'ruim' : 'bom'));
   corpo.append(l);
-  if (quem === 'Todos' || quem === 'Eu') blocoContasPagar(corpo);
+  
   if (quem === 'Todos' && dados.receber) {
     const linhas = DEVEDORES.map((q) => [q, saldoReceber(q)]).filter(([, s]) => s.devido || s.recebido || s.antes);
     if (linhas.length) corpo.append(el('h2', { textContent: 'A receber' }), el('div', { className: 'receb' }, linhas.map(([q, s]) =>
@@ -286,60 +286,17 @@ function desenhar() {
   }
 }
 
-/* ---------- Contas a pagar: um toque marca como paga ---------- */
-function blocoContasPagar(corpo) {
-  const abertas = dados.itens.filter((x) => x.pendente && !x.cartao && x.valor < 0 && (quem === 'Todos' || x.quem === quem))
-    .sort((a, b) => (a.venc || '').localeCompare(b.venc || '') || a.desc.localeCompare(b.desc));
-  if (!abertas.length) return;
-  corpo.append(el('h2', { textContent: 'Contas a pagar' }), el('div', { className: 'receb' }, abertas.map((x) => {
-    const bt = el('button', { type: 'button', className: 'pagar', textContent: 'Paguei' });
-    bt.onclick = () => marcarPago(x, bt);
-    return el('div', { className: 'lanc' },
-      el('span', null, x.desc || x.sub, el('small', { textContent: [x.venc ? 'vence ' + br(x.venc) : '', quem === 'Todos' && x.quem !== 'Eu' ? x.quem : ''].filter(Boolean).join(', ') })),
-      el('em', { textContent: ver(-x.valor) }), bt);
-  })));
-}
-async function marcarPago(x, botao, pagar = true) {
-  if (!x.marca) return avisar('Para marcar por aqui, atualize antes o App.gs no Apps Script.');
-  const m = x.desc.match(PARCELA);
-  if (m && Number(m[3]) > 1) return editar(x); // parcela: abre a correção normal
-  const p = { acao: 'corrigir', linha: x.linha, marca: x.marca, todas: false, item: {
-    entrada: false, categoria: x.cat, subcategoria: x.sub, valor: Math.abs(x.valor), parcelas: 1, descricao: x.desc, fornecedor: x.forn,
-    instituicao: x.banco, data: x.data, vencimento: x.venc, forma: 'Conta', responsavel: x.quem, status: pagar ? 'Pago' : 'Pendente' } };
-  const rotulo = botao.textContent;
-  botao.disabled = true; if (botao.classList.contains('pagar')) botao.textContent = 'Salvando…';
-  try {
-    const r = await pedir(Object.assign({ id: idDo(p) }, p));
-    pedido = { corpo: '', id: '' };
-    if (!exemplo && r.qtd) { guarda.limpar('dados.'); guarda.limpar('ultimo'); guarda.por('volta', { id: r.volta, em: Date.now(), texto: (pagar ? 'Marcado como pago: ' : 'Voltou para pendente: ') + x.desc }); }
-    avisar(exemplo ? 'Exemplo: nada foi alterado.' : r.qtd ? (pagar ? 'Marcada como paga: ' : 'Voltou para pendente: ') + (x.desc || x.sub) : 'Nada mudou.', exemplo || !r.qtd ? null : voltarAtras);
-    if (r.qtd) carregar(true);
-  } catch (err) {
-    avisar(err.semResposta ? err.message + ' Toque de novo: o pedido não é feito duas vezes.' : err.message);
-  }
-  botao.disabled = false; botao.textContent = rotulo;
-}
-// Marca discreta na lista de lançamentos: círculo vazio = conta pendente (toque marca como paga); ✓ = paga.
+/* ---------- Pago ou não pago (usado pelo filtro dos lançamentos) ---------- */
 // Compra de cartão está paga quando a fatura do banco foi marcada como paga; conta, quando o status é Pago.
 function estaPago(x) { return x.cartao ? !x.pendente || !!(dados.faturas[x.banco] && dados.faturas[x.banco].paga) : !x.pendente; }
-function marcador(x) {
-  const vazio = el('span', { className: 'marca' });
-  if (x.valor > 0) return vazio;
-  if (x.cartao) return estaPago(x) ? el('span', { className: 'marca ok', textContent: '✓' }) : vazio;
-  const b = el('button', { type: 'button', className: 'marca ' + (x.pendente ? 'aberta' : 'ok'), textContent: x.pendente ? '' : '✓' });
-  b.setAttribute('aria-label', x.pendente ? 'Marcar como paga' : 'Paga. Toque para voltar a pendente');
-  b.onclick = () => marcarPago(x, b, x.pendente);
-  return b;
-}
 
 /* ---------- Lista de lançamentos do mês ---------- */
 const semAcento = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const recentes = (l) => l.slice().sort((a, b) => b.data.localeCompare(a.data) || (b.linha || 0) - (a.linha || 0));
-function botaoLanc(x, comCat, comMarca) {
-  const bt = el('button', { type: 'button', className: 'lanc', onclick: () => editar(x) },
+function botaoLanc(x, comCat) {
+  return el('button', { type: 'button', className: 'lanc', onclick: () => editar(x) },
     el('span', null, x.desc || x.sub, el('small', { textContent: [br(x.data), x.banco, comCat ? x.cat : '', quem === 'Todos' && x.quem !== 'Eu' ? x.quem : ''].filter(Boolean).join(', ') })),
     el('em', { textContent: x.valor > 0 ? '+ ' + ver(x.valor) : ver(-x.valor), className: x.valor > 0 ? 'bom' : '' }));
-  return comMarca ? el('div', { className: 'marcavel' }, bt, marcador(x)) : bt;
 }
 function desenharLista(corpo) {
   const v = guarda.ler('volta');
@@ -355,7 +312,7 @@ function desenharLista(corpo) {
   if (!achados.length) { corpo.append(el('p', { className: 'vazio', textContent: palavras.length || pg !== 'todos' ? 'Nada encontrado neste mês.' : 'Nenhum lançamento com vencimento neste mês.' })); return; }
   const gasto = achados.reduce((t, x) => t - (x.entrada ? 0 : x.valor), 0);
   corpo.append(el('p', { className: 'contagem', textContent: achados.length + (achados.length === 1 ? ' lançamento, ' : ' lançamentos, ') + ver(gasto) + ' em gastos' }));
-  achados.forEach((x) => corpo.append(botaoLanc(x, true, true)));
+  achados.forEach((x) => corpo.append(botaoLanc(x, true)));
 }
 $('b-texto').oninput = desenhar;
 ligarSeg('b-pago', desenhar);
