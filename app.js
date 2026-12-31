@@ -293,6 +293,62 @@ function estaPago(x) { return x.cartao ? !x.pendente || !!(dados.faturas[x.banco
 /* ---------- Lista de lançamentos do mês ---------- */
 const semAcento = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const recentes = (l) => l.slice().sort((a, b) => b.data.localeCompare(a.data) || (b.linha || 0) - (a.linha || 0));
+// Marcar pago / não pago (só contas; compra de cartão segue a fatura do banco)
+async function marcarPago(x, botao, pagar) {
+  if (!x.marca) return avisar('Para marcar por aqui, atualize antes o App.gs no Apps Script.');
+  const m = x.desc.match(PARCELA);
+  if (m && Number(m[3]) > 1) return editar(x); // parcela: abre a correção normal
+  const p = { acao: 'corrigir', linha: x.linha, marca: x.marca, todas: false, item: {
+    entrada: false, categoria: x.cat, subcategoria: x.sub, valor: Math.abs(x.valor), parcelas: 1, descricao: x.desc, fornecedor: x.forn,
+    instituicao: x.banco, data: x.data, vencimento: x.venc, forma: 'Conta', responsavel: x.quem, status: pagar ? 'Pago' : 'Pendente' } };
+  botao.disabled = true; botao.textContent = 'Salvando…';
+  try {
+    const r = await pedir(Object.assign({ id: idDo(p) }, p));
+    pedido = { corpo: '', id: '' };
+    const texto = (pagar ? 'Marcada como paga: ' : 'Voltou para não paga: ') + (x.desc || x.sub);
+    if (!exemplo && r.qtd) { guarda.limpar('dados.'); guarda.limpar('ultimo'); guarda.por('volta', { id: r.volta, em: Date.now(), texto }); }
+    avisar(exemplo ? 'Exemplo: nada foi alterado.' : r.qtd ? texto : 'Nada mudou.', exemplo || !r.qtd ? null : voltarAtras);
+    if (r.qtd) carregar(true);
+  } catch (err) {
+    avisar(err.semResposta ? err.message + ' Toque de novo: o pedido não é feito duas vezes.' : err.message);
+  }
+  botao.disabled = false; botao.textContent = estaPago(x) ? 'Não pago' : 'Pago';
+}
+// Arrastar a linha para a esquerda mostra o botão Pago / Não pago
+let abertaDesliza = null;
+function fechaDesliza() { if (abertaDesliza) { abertaDesliza.style.transform = ''; abertaDesliza = null; } }
+function linhaDesliza(x, comCat) {
+  const frente = botaoLanc(x, comCat);
+  const pago = estaPago(x);
+  const acao = el('button', { type: 'button', className: 'acao ' + (pago ? 'nao' : 'sim'), textContent: pago ? 'Não pago' : 'Pago' });
+  acao.onclick = () => { fechaDesliza(); marcarPago(x, acao, !pago); };
+  const caixa = el('div', { className: 'desliza' }, acao, frente);
+  const LARG = 96;
+  let x0 = 0, y0 = 0, dx = 0, modo = '', base = 0;
+  frente.addEventListener('touchstart', (e) => {
+    const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; dx = 0; modo = '';
+    base = abertaDesliza === frente ? -LARG : 0;
+    if (abertaDesliza && abertaDesliza !== frente) fechaDesliza();
+  }, { passive: true });
+  frente.addEventListener('touchmove', (e) => {
+    const t = e.touches[0], mx = t.clientX - x0, my = t.clientY - y0;
+    if (!modo) { if (Math.abs(mx) < 8 && Math.abs(my) < 8) return; modo = Math.abs(mx) > Math.abs(my) * 1.5 ? 'h' : 'v'; }
+    if (modo !== 'h') return;
+    e.preventDefault();
+    dx = Math.max(-LARG, Math.min(0, base + mx));
+    frente.style.transition = 'none'; frente.style.transform = 'translateX(' + dx + 'px)';
+  }, { passive: false });
+  frente.addEventListener('touchend', () => {
+    frente.style.transition = '';
+    if (modo !== 'h') return;
+    frente.dataset.arrastou = '1'; setTimeout(() => delete frente.dataset.arrastou, 350);
+    if (dx < -LARG / 2) { frente.style.transform = 'translateX(' + -LARG + 'px)'; abertaDesliza = frente; }
+    else { frente.style.transform = ''; if (abertaDesliza === frente) abertaDesliza = null; }
+  });
+  const abrirEdicao = frente.onclick;
+  frente.onclick = (e) => { if (frente.dataset.arrastou) return; if (abertaDesliza) return fechaDesliza(); abrirEdicao(e); };
+  return caixa;
+}
 function botaoLanc(x, comCat) {
   return el('button', { type: 'button', className: 'lanc', onclick: () => editar(x) },
     el('span', null, x.desc || x.sub, el('small', { textContent: [br(x.data), x.banco, comCat ? x.cat : '', quem === 'Todos' && x.quem !== 'Eu' ? x.quem : ''].filter(Boolean).join(', ') })),
@@ -312,7 +368,7 @@ function desenharLista(corpo) {
   if (!achados.length) { corpo.append(el('p', { className: 'vazio', textContent: palavras.length || pg !== 'todos' ? 'Nada encontrado neste mês.' : 'Nenhum lançamento com vencimento neste mês.' })); return; }
   const gasto = achados.reduce((t, x) => t - (x.entrada ? 0 : x.valor), 0);
   corpo.append(el('p', { className: 'contagem', textContent: achados.length + (achados.length === 1 ? ' lançamento, ' : ' lançamentos, ') + ver(gasto) + ' em gastos' }));
-  achados.forEach((x) => corpo.append(botaoLanc(x, true)));
+  achados.forEach((x) => corpo.append(x.valor < 0 && !x.cartao ? linhaDesliza(x, true) : botaoLanc(x, true)));
 }
 $('b-texto').oninput = desenhar;
 ligarSeg('b-pago', desenhar);
