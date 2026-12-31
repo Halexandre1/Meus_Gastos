@@ -46,6 +46,8 @@ summary::-webkit-details-marker{display:none}
 
 .faixa{background:#33260c;color:#ffd68a;border-radius:10px;padding:10px 12px;margin:0 0 14px;font-size:15px}
 .faixa button{text-decoration:underline;font-weight:600;min-height:28px}
+.fixo{position:sticky;top:env(safe-area-inset-top);z-index:5;background:var(--fundo);margin:0 -20px 4px;padding:0 20px 8px}
+body::before{content:'';position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--fundo);z-index:6}
 .mes{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
 .mes h1{font-size:22px}
 .mes button{width:48px;height:48px;font-size:32px;line-height:1;color:var(--verde)}
