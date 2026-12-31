@@ -115,6 +115,7 @@ input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none}
 .acao.sim{background:#1f8a4c}
 .acao.nao{background:#5a5f5c}
 .acao:disabled{opacity:.6}
+.lanc i.ok{font-style:normal;font-size:11px;color:var(--verde);opacity:.75;margin-left:6px;vertical-align:1px}
 .lanc small{display:block;color:var(--apoio);font-size:14px}
 .lanc em{font-style:normal;white-space:nowrap;font-variant-numeric:tabular-nums}
 .lanc:active{background:#121413}
