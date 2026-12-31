@@ -235,10 +235,13 @@ function desenhar() {
   
   if (quem === 'Todos' && dados.receber) {
     const linhas = DEVEDORES.map((q) => [q, saldoReceber(q)]).filter(([, s]) => s.devido || s.recebido || s.antes);
-    if (linhas.length) corpo.append(el('h2', { textContent: 'A receber' }), el('div', { className: 'receb' }, linhas.map(([q, s]) =>
-      el('button', { type: 'button', className: 'lanc', onclick: () => { quem = q; desenhar(); window.scrollTo(0, 0); } },
+    if (linhas.length) corpo.append(el('h2', { textContent: 'A receber' }), el('div', { className: 'receb' }, linhas.map(([q, s]) => {
+      const linha = el('button', { type: 'button', className: 'lanc', onclick: () => { quem = q; desenhar(); window.scrollTo(0, 0); } },
         el('span', null, q, el('small', { textContent: [s.recebido ? 'Recebido ' + ver(s.recebido) + ' de ' + ver(s.devido) : '', textoAntes(s.antes)].filter(Boolean).join('. ') })),
-        el('em', { textContent: s.falta > 0 ? ver(s.falta) : s.falta < 0 ? 'Sobrou ' + ver(-s.falta) : 'Recebido', className: s.falta > 0 ? 'alerta' : 'bom' })))));
+        el('em', { textContent: s.falta > 0 ? ver(s.falta) : s.falta < 0 ? 'Sobrou ' + ver(-s.falta) : 'Recebido', className: s.falta > 0 ? 'alerta' : 'bom' }));
+      // arrastar para a esquerda: registra hoje o que falta receber (para desfazer, abra a pessoa e toque no ×)
+      return s.falta > 0 ? comDeslize(linha, false, (acao) => marcarRecebido(q, s, acao), 'Recebi') : linha;
+    })));
   }
   if (quem !== 'Todos' && r.qtd) corpo.append(el('button', { type: 'button', className: 'bt secundario', textContent: quem === 'Eu' ? 'Enviar meu resumo' : 'Enviar resumo para ' + (quem === 'Pai' ? 'o Pai' : 'a Mocinha'), onclick: abrirEnvio }));
 
@@ -338,6 +341,20 @@ async function marcarFatura(banco, prev, botao, pagar) {
     avisar(err.semResposta ? err.message + ' Toque de novo: o pedido não é feito duas vezes.' : err.message);
   }
 }
+// A receber: registra de uma vez o valor que falta, com a data de hoje
+async function marcarRecebido(q, s, botao) {
+  const p = { acao: 'receber', mes: mesAtual, quem: q, valor: arred(s.falta), data: hojeISO() };
+  botao.disabled = true; botao.textContent = 'Salvando…';
+  try {
+    const r = await pedir(Object.assign({ id: idDo(p) }, p));
+    pedido = { corpo: '', id: '' };
+    aplicarRecebidos(r);
+    avisar(exemplo ? 'Exemplo: a planilha não muda.' : 'Recebimento ' + artigo(q) + ' de ' + real(p.valor) + ' registrado. Para desfazer, abra ' + q + ' e toque no ×.');
+  } catch (err) {
+    botao.disabled = false; botao.textContent = 'Recebi';
+    avisar(err.semResposta ? err.message + ' Toque de novo: não registra duas vezes.' : err.message);
+  }
+}
 // Arrastar a linha para a esquerda mostra o botão Pago / Não pago
 let abertaDesliza = null;
 // tocar fora de uma linha aberta fecha o botão
@@ -346,8 +363,8 @@ function fechaDesliza() { if (abertaDesliza) { abertaDesliza.style.transform = '
 function linhaDesliza(x, comCat) {
   return comDeslize(botaoLanc(x, comCat), estaPago(x), (acao, pagar) => marcarPago(x, acao, pagar));
 }
-function comDeslize(frente, pago, aoMarcar) {
-  const acao = el('button', { type: 'button', className: 'acao ' + (pago ? 'nao' : 'sim'), textContent: pago ? 'Não pago' : 'Pago' });
+function comDeslize(frente, pago, aoMarcar, rotuloSim = 'Pago') {
+  const acao = el('button', { type: 'button', className: 'acao ' + (pago ? 'nao' : 'sim'), textContent: pago ? 'Não pago' : rotuloSim });
   acao.onclick = () => { fechaDesliza(); aoMarcar(acao, !pago); };
   const caixa = el('div', { className: 'desliza' }, acao, frente);
   const LARG = 96;
