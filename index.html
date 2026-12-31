@@ -47,6 +47,11 @@
   <p class="estado" id="r-estado" role="status"></p>
   <div id="r-busca" hidden>
     <input id="b-texto" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" placeholder="Buscar descrição, banco, valor…" aria-label="Buscar nos lançamentos do mês">
+    <div class="filtro" id="b-pago" role="group" aria-label="Filtrar por pagamento">
+      <button type="button" data-v="todos" aria-pressed="true">Todos</button>
+      <button type="button" data-v="nao" aria-pressed="false">Não pagos</button>
+      <button type="button" data-v="sim" aria-pressed="false">Pagos</button>
+    </div>
     <button type="button" class="bt texto" id="b-voltar" hidden>Desfazer a última alteração</button>
   </div>
   <div id="r-corpo"></div>
