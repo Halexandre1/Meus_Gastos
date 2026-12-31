@@ -378,7 +378,7 @@ function comDeslize(frente, pago, aoMarcar) {
 }
 function botaoLanc(x, comCat) {
   return el('button', { type: 'button', className: 'lanc', onclick: () => editar(x) },
-    el('span', null, x.desc || x.sub, comCat && x.valor < 0 && (quem === 'Todos' || quem === 'Eu') && estaPago(x) ? el('i', { className: 'ok', textContent: '✓' }) : '', el('small', { textContent: [br(x.data), x.banco, comCat ? x.cat : '', quem === 'Todos' && x.quem !== 'Eu' ? x.quem : ''].filter(Boolean).join(', ') })),
+    el('span', null, x.desc || x.sub, comCat && x.valor < 0 && estaPago(x) ? el('i', { className: 'ok', textContent: '✓' }) : '', el('small', { textContent: [br(x.data), x.banco, comCat ? x.cat : '', quem === 'Todos' && x.quem !== 'Eu' ? x.quem : ''].filter(Boolean).join(', ') })),
     el('em', { textContent: x.valor > 0 ? '+ ' + ver(x.valor) : ver(-x.valor), className: x.valor > 0 ? 'bom' : '' }));
 }
 function desenharLista(corpo) {
