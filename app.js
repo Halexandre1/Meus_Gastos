@@ -275,8 +275,9 @@ function desenhar() {
       }
       if (quem !== 'Todos' || !b) { lb.append(linha(b || 'Sem banco', ver(prev), notas.join('. '))); return; }
       const classe = atencao ? 'alerta' : notas.length ? '' : 'bom';
-      lb.append(el('button', { type: 'button', className: 'lanc', onclick: () => abrirFatura(b, prev) },
-        el('span', null, (f && f.paga ? '✅ ' : '') + b, el('small', { textContent: notas.join('. ') || 'Informar a fatura', className: classe })), el('em', { textContent: ver(prev) })));
+      const frenteFatura = el('button', { type: 'button', className: 'lanc', onclick: () => abrirFatura(b, prev) },
+        el('span', null, (f && f.paga ? '✅ ' : '') + b, el('small', { textContent: notas.join('. ') || 'Informar a fatura', className: classe })), el('em', { textContent: ver(prev) }));
+      lb.append(comDeslize(frenteFatura, !!(f && f.paga), (acao, pagar) => marcarFatura(b, prev, acao, pagar)));
     });
     if (r.contas) lb.append(quem === 'Todos' ? el('div', { className: 'lanc' }, el('span', null, 'Contas e Pix'), el('em', { textContent: ver(r.contas) })) : linha('Contas e Pix', ver(r.contas)));
     corpo.append(lb);
@@ -314,14 +315,38 @@ async function marcarPago(x, botao, pagar) {
   }
   botao.disabled = false; botao.textContent = estaPago(x) ? 'Não pago' : 'Pago';
 }
+// Fatura do cartão: o mesmo que abrir a fatura e trocar "Paga?", sem mexer no valor informado
+async function marcarFatura(banco, prev, botao, pagar) {
+  const f = dados.faturas[banco] || { real: null, paga: false };
+  const mes = mesAtual;
+  const p = { acao: 'fatura', mes, banco, real: f.real, paga: pagar };
+  // ao pagar, as compras pendentes deste cartão passam para Pago (igual à pergunta da tela da fatura); ao desmarcar, nada muda nelas
+  if (pagar && dados.itens.some((x) => x.cartao && x.banco === banco && x.pendente)) p.compras = 'Pago';
+  botao.disabled = true; botao.textContent = 'Salvando…';
+  try {
+    const r = await pedir(Object.assign({ id: idDo(p) }, p));
+    pedido = { corpo: '', id: '' };
+    if (dados && mesAtual === mes) { dados.faturas[banco] = { real: r.real, paga: r.paga }; desenhar(); }
+    if (!exemplo) guarda.limpar('dados.');
+    if (r.volta) guarda.por('volta', { id: r.volta, em: Date.now(), texto: 'Fatura ' + banco + ' e a situação de ' + r.qtd + (r.qtd === 1 ? ' compra' : ' compras') });
+    const ok = 'Fatura ' + banco + (r.paga ? ' paga' : ' voltou para não paga');
+    avisar(exemplo ? 'Exemplo: a planilha não muda.' : p.compras && r.qtd === undefined ? ok + ', mas as compras não mudaram: falta atualizar o App.gs.'
+      : ok + (r.qtd ? ' e ' + r.qtd + (r.qtd === 1 ? ' compra em ' : ' compras em ') + p.compras + '.' : '.'), r.volta ? voltarAtras : null);
+    if (!exemplo) carregar(true);
+  } catch (err) {
+    botao.disabled = false; botao.textContent = pagar ? 'Pago' : 'Não pago';
+    avisar(err.semResposta ? err.message + ' Toque de novo: o pedido não é feito duas vezes.' : err.message);
+  }
+}
 // Arrastar a linha para a esquerda mostra o botão Pago / Não pago
 let abertaDesliza = null;
 function fechaDesliza() { if (abertaDesliza) { abertaDesliza.style.transform = ''; abertaDesliza = null; } }
 function linhaDesliza(x, comCat) {
-  const frente = botaoLanc(x, comCat);
-  const pago = estaPago(x);
+  return comDeslize(botaoLanc(x, comCat), estaPago(x), (acao, pagar) => marcarPago(x, acao, pagar));
+}
+function comDeslize(frente, pago, aoMarcar) {
   const acao = el('button', { type: 'button', className: 'acao ' + (pago ? 'nao' : 'sim'), textContent: pago ? 'Não pago' : 'Pago' });
-  acao.onclick = () => { fechaDesliza(); marcarPago(x, acao, !pago); };
+  acao.onclick = () => { fechaDesliza(); aoMarcar(acao, !pago); };
   const caixa = el('div', { className: 'desliza' }, acao, frente);
   const LARG = 96;
   let x0 = 0, y0 = 0, dx = 0, modo = '', base = 0;
