@@ -300,7 +300,7 @@ async function marcarPago(x, botao, pagar) {
   const m = x.desc.match(PARCELA);
   if (m && Number(m[3]) > 1) return editar(x); // parcela: abre a correção normal
   const p = { acao: 'corrigir', linha: x.linha, marca: x.marca, todas: false, item: {
-    entrada: false, categoria: x.cat, subcategoria: x.sub, valor: Math.abs(x.valor), parcelas: 1, descricao: x.desc, fornecedor: x.forn,
+    entrada: false, categoria: x.cat, subcategoria: x.sub, valor: Math.abs(x.valor), parcelas: 1, descricao: x.desc, fornecedor: x.forn || '',
     instituicao: x.banco, data: x.data, vencimento: x.venc, forma: 'Conta', responsavel: x.quem, status: pagar ? 'Pago' : 'Pendente' } };
   botao.disabled = true; botao.textContent = 'Salvando…';
   try {
@@ -340,6 +340,8 @@ async function marcarFatura(banco, prev, botao, pagar) {
 }
 // Arrastar a linha para a esquerda mostra o botão Pago / Não pago
 let abertaDesliza = null;
+// tocar fora de uma linha aberta fecha o botão
+document.addEventListener('touchstart', (e) => { if (abertaDesliza && !e.target.closest('.desliza')) fechaDesliza(); }, { passive: true });
 function fechaDesliza() { if (abertaDesliza) { abertaDesliza.style.transform = ''; abertaDesliza = null; } }
 function linhaDesliza(x, comCat) {
   return comDeslize(botaoLanc(x, comCat), estaPago(x), (acao, pagar) => marcarPago(x, acao, pagar));
@@ -371,7 +373,7 @@ function comDeslize(frente, pago, aoMarcar) {
     else { frente.style.transform = ''; if (abertaDesliza === frente) abertaDesliza = null; }
   });
   const abrirEdicao = frente.onclick;
-  frente.onclick = (e) => { if (frente.dataset.arrastou) return; if (abertaDesliza) return fechaDesliza(); abrirEdicao(e); };
+  frente.onclick = (e) => { if (frente.dataset.arrastou) return; if (abertaDesliza && abertaDesliza.isConnected) return fechaDesliza(); abertaDesliza = null; abrirEdicao(e); };
   return caixa;
 }
 function botaoLanc(x, comCat) {
