@@ -271,6 +271,7 @@ function desenhar() {
       const notas = [];
       let atencao = false;
       if (f && f.paga) notas.push('Fatura paga');
+      else if (quem === 'Todos' && estaFechada(b, dados.mes)) notas.push('Fatura fechada');
       const temReal = f && f.real !== null && (f.real || !prev);
       if (quem === 'Todos' && temReal) {
         const d = Math.round((f.real - prev) * 100) / 100;
@@ -624,9 +625,24 @@ function abrirFatura(banco, prev) {
   $('t-real').value = f.real !== null && (f.real || !prev) ? emCentavos(Math.round(f.real * 100)) : '';
   $('t-usar').hidden = prev <= 0;
   porSeg('t-paga', f.paga ? 'sim' : 'nao');
+  faturaAberta.fechadaAntes = estaFechada(banco, mesAtual);
+  porSeg('t-fechada', faturaAberta.fechadaAntes ? 'sim' : 'nao');
+  notaAberta();
   mostrarErro('t-erro'); notaFatura(); perguntaCompras();
   $('fatura').showModal(); $('t-titulo').focus();
 }
+const estaFechada = (banco, mes) => !!(listas && listas.fechadas && listas.fechadas[banco] && listas.fechadas[banco][mes]);
+// Mostra em qual vencimento cai a próxima compra deste cartão, já considerando a marca que está na tela.
+function notaAberta() {
+  const a = faturaAberta, antes = listas.fechadas || (listas.fechadas = {}), guardado = antes[a.banco];
+  const copia = Object.assign({}, guardado || {});
+  if (seg('t-fechada') === 'sim') copia[a.mes] = true; else delete copia[a.mes];
+  antes[a.banco] = copia;
+  const v = faturaAberta_(a.banco, hojeISO());
+  if (guardado) antes[a.banco] = guardado; else delete antes[a.banco];
+  $('t-aberta').textContent = v ? 'Próximas compras neste cartão: vencimento ' + br(v) + '/' + v.slice(0, 4) + '.' : '';
+}
+ligarSeg('t-fechada', notaAberta);
 $('t-real').addEventListener('input', () => {
   const t = $('t-real').value.replace(/\D/g, '');
   $('t-real').value = t ? emCentavos(Math.min(Number(t), 999999999)) : '';
@@ -641,17 +657,20 @@ $('t-form').onsubmit = async (e) => {
   const a = faturaAberta, t = $('t-real').value.replace(/\D/g, '');
   const p = { acao: 'fatura', mes: a.mes, banco: a.banco, real: t ? Number(t) / 100 : null, paga: seg('t-paga') === 'sim' };
   if (!$('t-compras-c').hidden && seg('t-compras') === 'sim') p.compras = p.paga ? 'Pago' : 'Pendente';
+  const fechar = seg('t-fechada') === 'sim';
+  if (fechar !== a.fechadaAntes) p.fechada = fechar;
   mostrarErro('t-erro');
   $('t-ir').disabled = true; $('t-ir').textContent = 'Salvando…';
   try {
     const r = await pedir(Object.assign({ id: idDo(p) }, p));
     pedido = { corpo: '', id: '' };
+    if (p.fechada !== undefined && r.fechadas && listas) { (listas.fechadas || (listas.fechadas = {}))[a.banco] = r.fechadas; }
     if (dados && mesAtual === a.mes) { dados.faturas[a.banco] = { real: r.real, paga: r.paga }; desenhar(); }
     if (!exemplo) guarda.limpar('dados.');
     if (r.volta) guarda.por('volta', { id: r.volta, em: Date.now(), texto: 'Fatura ' + a.banco + ' e a situação de ' + r.qtd + (r.qtd === 1 ? ' compra' : ' compras') });
     if (faturaAberta === a) $('fatura').close();
-    const ok = 'Fatura ' + a.banco + (r.paga ? ' paga' : ' salva');
-    avisar(exemplo ? 'Exemplo: a planilha não muda.' : p.compras && r.qtd === undefined ? ok + ', mas as compras não mudaram: falta atualizar o App.gs.'
+    const ok = 'Fatura ' + a.banco + (r.paga ? ' paga' : ' salva') + (p.fechada !== undefined && r.fechadas ? (p.fechada ? ' e marcada como fechada' : ' e reaberta') : '');
+    avisar(exemplo ? 'Exemplo: a planilha não muda.' : (p.compras && r.qtd === undefined) || (p.fechada !== undefined && !r.fechadas) ? ok + ', mas ' + (p.fechada !== undefined && !r.fechadas ? 'a marca de fechada não foi gravada' : 'as compras não mudaram') + ': falta atualizar o App.gs.'
       : ok + (r.qtd ? ' e ' + r.qtd + (r.qtd === 1 ? ' compra em ' : ' compras em ') + p.compras + '.' : '.'), r.volta ? voltarAtras : null);
     if (!exemplo) carregar(true);
   } catch (err) { if (faturaAberta === a && $('fatura').open) mostrarErro('t-erro', err.message); else avisar(err.message); }
@@ -734,13 +753,29 @@ const centavos = () => Number($('f-valor').value.replace(/\D/g, '')) || 0;
 function porValor(c) { $('f-valor').value = c ? new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2 }).format(c / 100) : ''; }
 const parcelas = () => Math.floor(Number($('f-parc').value)) || 1;
 
+// Mesma regra do robô e do App.gs. Banco sem fatura marcada como fechada: mês seguinte, no dia de vencimento.
+// Banco com marcas: a fatura aberta é a seguinte à última fechada (só se destoar no máximo 1 mês da regra de sempre
+// e se a compra for dos últimos 10 dias; do contrário vale a regra de sempre).
+const mesesDe = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5));
+function faturaAberta_(banco, dataISO) {
+  const b = listas && listas.insts.find((i) => i.nome === banco);
+  if (!b || !dataISO) return '';
+  const base = somaMes(dataISO.slice(0, 7), 1);
+  const f = listas.fechadas && listas.fechadas[banco], chaves = f ? Object.keys(f).sort() : [];
+  let v = base;
+  if (chaves.length) {
+    const h = hojeISO(), dias = (Date.UTC(+h.slice(0, 4), +h.slice(5, 7) - 1, +h.slice(8)) - Date.UTC(+dataISO.slice(0, 4), +dataISO.slice(5, 7) - 1, +dataISO.slice(8))) / 864e5;
+    const p = somaMes(chaves[chaves.length - 1], 1), dif = mesesDe(p) - mesesDe(base);
+    if (dias <= 10 && dif !== 0 && Math.abs(dif) <= 1) v = p;
+  }
+  return diaNoMes(v, b.dia);
+}
 function vencimento() {
   if ($('f-venc').value) return $('f-venc').value;
   const data = $('f-data').value;
   if (!data) return '';
   if (seg('f-forma') === 'Conta') return data;
-  const b = listas && listas.insts.find((i) => i.nome === $('f-inst').value);
-  return b ? diaNoMes(somaMes(data.slice(0, 7), 1), b.dia) : '';
+  return faturaAberta_($('f-inst').value, data);
 }
 function previa() {
   // conta fixa (água, luz, boleto) pode não ter banco; cartão sempre tem
@@ -889,7 +924,7 @@ function apiExemplo(p) {
     insts: [{ nome: 'Banco A', dia: 9 }, { nome: 'Banco B', dia: 15 }] };
   if (p.acao === 'corrigir' || p.acao === 'apagar') return Promise.resolve({ ok: true, qtd: 1 });
   if (p.acao === 'receber' || p.acao === 'apagarRecebimento') return Promise.resolve({ ok: true });
-  if (p.acao === 'fatura') return Promise.resolve({ ok: true, real: p.real, paga: p.paga });
+  if (p.acao === 'fatura') return Promise.resolve(Object.assign({ ok: true, real: p.real, paga: p.paga }, p.fechada === undefined ? {} : { fechada: p.fechada, fechadas: p.fechada ? { [p.mes]: true } : {} }));
   if (p.acao === 'gravar') return Promise.resolve({ ok: true, qtd: 1, mes });
   if (p.acao === 'interpretar') return Promise.reject(new Error('No exemplo a leitura de mensagens fica desligada.'));
   const x = (d, desc, valor, cat, sub, banco, q, o) => Object.assign({ marca: 'exemplo', linha: 2, data: somaMes(mes, -1) + '-' + d, venc: mes + '-09', desc, forn: '', valor, cat, sub, cartao: true, renda: false, entrada: false, banco, quem: q || 'Eu', pendente: true }, o);
